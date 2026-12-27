@@ -1,5 +1,5 @@
 <template>
-    <input class="c-progress-bar" type="range" :value="modelValue" :max="max"
+    <input aria-label="播放进度" class="c-progress-bar" type="range" :value="modelValue" :max="max"
         :style="{ '--progress': max ? (modelValue / max * 100) + '%' : '0%' }"
         @input="(e) => $emit('update:modelValue', Number((e.target as HTMLInputElement).value))" />
 </template>

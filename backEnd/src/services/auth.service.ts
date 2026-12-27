@@ -1,42 +1,40 @@
-import { FastifyReply } from 'fastify'
 import { login_qr_key, login_qr_create, login_qr_check, user_account } from '@neteasecloudmusicapienhanced/api'
+import type { UserInfo } from '../types'
+import { checked } from '../lib/personal'
+import { ApiError } from '../session'
 
-export async function generate_qr_code(reply: FastifyReply, _query: Record<string, any>) {
-  const key = await login_qr_key({ realIP: "116.25.146.177" })
-  console.log("QR key:", key)
-  const keyBody = key.body as any
-  const result = await login_qr_create({ key: keyBody.data.unikey, qrimg: true, realIP: "116.25.146.177" })
-  reply.status(200)
-  return JSON.stringify({ key: keyBody.data.unikey, qrimg: (result.body as any).data.qrimg })
+export async function requestQr() {
+  const result = await login_qr_key({})
+  const key = (result.body.data as { unikey?: string } | undefined)?.unikey
+  if (!key) throw new ApiError(502, '无法生成登录码')
+  const image = await login_qr_create({ key, qrimg: true })
+  const qrimg = (image.body.data as { qrimg?: string } | undefined)?.qrimg
+  if (!qrimg?.startsWith('data:image/png;base64,')) throw new ApiError(502, '无法生成二维码')
+  return { key, qrimg }
 }
 
-export async function qr_check(reply: FastifyReply, query: Record<string, any>) {
-  const result = await login_qr_check({ key: query.key, realIP: "116.25.146.177" })
-  console.log(result.body)
-  if (result) {
-    const body = result.body as any
-    reply.status(200)
-    return JSON.stringify({ code: body.code, cookie: body.cookie })
-  }
-  reply.status(500)
-  return ''
+export async function checkQr(key: string) {
+  const { body } = await login_qr_check({ key })
+  if (![800, 801, 802, 803].includes(body.code)) throw new ApiError(502, '登录服务不可用')
+  return { code: body.code, cookie: body.cookie }
 }
 
-export async function user_inf(reply: FastifyReply, query: Record<string, any>) {
-  const result = await user_account({ cookie: query.cookie, realIP: "116.25.146.177" })
-  const body = result.body as any
-  if (body.profile) {
-    reply.status(200)
-    return JSON.stringify({
-      userid: body.profile.userId,
-      nickname: body.profile.nickname,
-      avatarUrl: body.profile.avatarUrl,
-      backgroundUrl: body.profile.backgroundUrl,
-      signature: body.profile.signature,
-      isvip: body.account.paidFee,
-      status: body.account.status,
-    })
+export async function fetchProfile(cookie: string): Promise<UserInfo> {
+  const body = await checked(user_account({ cookie }))
+  const { profile, account } = body as {
+    profile?: { userId: number; nickname: string; avatarUrl: string; backgroundUrl: string; signature?: string }
+    account?: { paidFee?: boolean; status?: number }
   }
-  reply.status(404)
-  return ''
+  if (!profile || !Number.isSafeInteger(profile.userId) || profile.userId <= 0) {
+    throw new ApiError(401, '登录已失效，请重新扫码')
+  }
+  return {
+    userid: profile.userId,
+    nickname: profile.nickname,
+    avatarUrl: profile.avatarUrl,
+    backgroundUrl: profile.backgroundUrl,
+    signature: profile.signature ?? '',
+    isvip: Boolean(account?.paidFee),
+    status: account?.status ?? 0,
+  }
 }

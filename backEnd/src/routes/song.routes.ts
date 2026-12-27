@@ -1,19 +1,14 @@
-import { FastifyInstance } from 'fastify'
-import * as songService from '../services/song.service'
+import type { FastifyInstance } from 'fastify'
+import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox'
+import { catalogCookie } from '../session'
+import { id, level, object } from '../schema'
+import { getLyric, getSong, getSongUrl } from '../services/song.service'
 
-export default async function songRoutes(app: FastifyInstance): Promise<void> {
-  app.post('/api/song/detail', async (request, reply) => {
-    const data = request.body as Record<string, any>
-    return songService.get_song_detail(reply, data)
-  })
-
-  app.post('/api/song/url', async (request, reply) => {
-    const data = request.body as Record<string, any>
-    return songService.get_song_url(reply, data)
-  })
-
-  app.post('/api/song/lyric', async (request, reply) => {
-    const data = request.body as Record<string, any>
-    return songService.get_lyric(reply, data)
-  })
+export default async function songRoutes(server: FastifyInstance) {
+  const app = server.withTypeProvider<TypeBoxTypeProvider>()
+  const byId = { schema: { body: object({ id }) } }
+  app.post('/api/song/detail', byId, req => getSong(req.body.id, catalogCookie(req)))
+  app.post('/api/song/lyric', byId, req => getLyric(req.body.id, catalogCookie(req)))
+  app.post('/api/song/url', { schema: { body: object({ id, level }) } },
+    req => getSongUrl(req.body.id, catalogCookie(req), req.body.level))
 }

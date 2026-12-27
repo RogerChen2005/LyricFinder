@@ -1,31 +1,18 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { DownloadQueue } from '@/services/queue.service'
-import { DataService } from '@/services/data-init.service'
-
-export interface AppSettings {
-  mode: number
-  lyric: boolean
-  tlyric: boolean
-  quality: string
-  level: string
-}
-
-const defaultSettings: AppSettings = { mode: 0, lyric: true, tlyric: true, quality: 'exhigh', level: 'exhigh' }
+import { loadSettings } from './settings'
+export type { AppSettings } from './settings'
 
 export const useAppStore = defineStore('app', () => {
-  const queue = ref<DownloadQueue | null>(null)
-  const data = ref<DataService | null>(null)
-  const settings = ref<AppSettings>(defaultSettings)
+  const settings = ref(loadSettings())
+  const currentSettings = () => settings.value
+  const queue = ref(new DownloadQueue(currentSettings))
 
-  function init() {
-    queue.value = new DownloadQueue()
-    data.value = new DataService()
-    const saved = localStorage.getItem('settings')
-    if (saved) {
-      settings.value = JSON.parse(saved)
-    }
+  function resetQueue() {
+    queue.value.cancel()
+    queue.value = new DownloadQueue(currentSettings)
   }
 
-  return { queue, data, settings, init }
+  return { queue, settings, resetQueue }
 })

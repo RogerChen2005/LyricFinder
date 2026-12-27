@@ -1,10 +1,10 @@
 <template>
     <div @click.self="handleClose" id="mask" v-if="visible">
-        <div ref="bg" id="bg">
+        <div ref="bg" id="bg" class="glass">
             <div id="content">
                 <slot name="content"></slot>
             </div>
-            <div id="close" @click="handleClose"><box-icon color="var(--text-color-secondary)" size="20px" name="x"></box-icon></div>
+            <button id="close" type="button" aria-label="关闭播放列表" @click="handleClose"><box-icon color="var(--text-color-secondary)" size="20px" name="x"></box-icon></button>
         </div>
     </div>
 </template>
@@ -80,9 +80,9 @@ function handleClose() {
         position: absolute;
         width: 800px;
         height: 80%;
-        max-width: 50%;
+        max-width: calc(100% - 24px);
         border: 1px solid var(--bd-color);
-        background-color: var(--bg-color-elevated);
+        background-color: var(--glass-thick);
         border-radius: var(--radius-lg);
         box-shadow: var(--shadow-float);
         transform: translate(0,-50%);
@@ -108,7 +108,11 @@ function handleClose() {
         border-radius: 50%;
         transition: background var(--transition-fast);
     }
+    #close { background: none; border: none; }
     #close:hover {
         background: var(--bg-color-solid-hover);
+    }
+    @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+        #mask { animation: none; backdrop-filter: none; }
     }
 </style>

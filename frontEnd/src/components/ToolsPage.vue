@@ -1,20 +1,20 @@
 <template>
-  <div id="main" class="container">
+  <div id="tools" class="container">
     <div class="page-header">
       <h1 class="title">工具</h1>
       <p class="subtitle">批量处理工具与应用设置</p>
     </div>
 
     <div class="tool-grid">
-      <div v-for="item in tools" :key="item.target" class="tool-card" @click="opentool(item.target)">
+      <button type="button" v-for="item in tools" :key="item.target" class="tool-card glass" @click="opentool(item.target)">
         <div class="tool-info">
           <div class="tool-name">{{ item.name }}</div>
-          <div class="tool-desc">{{ item.discription }}</div>
+          <div class="tool-desc">{{ item.description }}</div>
         </div>
         <div class="tool-arrow">
           <box-icon name="right-arrow-alt" color="var(--text-color-tertiary)"></box-icon>
         </div>
-      </div>
+      </button>
     </div>
 
     <div class="section-header">
@@ -22,13 +22,6 @@
     </div>
 
     <div class="settings-list">
-      <div class="setting-item">
-        <div class="setting-info">
-          <div class="setting-name">分文件夹存放</div>
-          <div class="setting-desc">开启后可将歌词、封面、歌曲存放至不同的子文件夹</div>
-        </div>
-        <el-switch disabled @change="update" v-model="settings.classify" />
-      </div>
       <div class="setting-item">
         <div class="setting-info">
           <div class="setting-name">命名方式</div>
@@ -75,14 +68,16 @@
 </template>
 
 <script setup lang="ts">
+import { ElSelect, ElOption, ElSwitch, ElMessage } from 'element-plus'
+import 'element-plus/es/components/select/style/css'
+import 'element-plus/es/components/switch/style/css'
 import { reactive } from 'vue'
-import { ElMessage } from 'element-plus'
 import { useAppStore } from '@/stores'
 import type { AppSettings } from '@/stores'
 
 const store = useAppStore()
 
-const settings = reactive<AppSettings & { classify?: boolean }>({ ...store.settings })
+const settings = reactive<AppSettings>({ ...store.settings })
 
 const options = [
   { label: '歌手 - 歌名', value: 0 },
@@ -90,8 +85,7 @@ const options = [
 ]
 
 const tools = [
-  { name: '自动匹配歌词', discription: '为文件夹中的歌曲自动匹配歌词，有几率匹配不准确', target: 'FolderLyric' },
-  { name: '自动匹配封面', discription: '为文件夹中的歌曲自动匹配封面，已存在封面会跳过', target: 'FolderCover' }
+  { name: '自动匹配歌词', description: '按标题、歌手和专辑匹配，预览后写入，保留已有歌词', target: 'FolderLyric' }
 ]
 
 const quality = [
@@ -106,7 +100,12 @@ const quality = [
 
 function update() {
   store.settings = { ...settings }
-  localStorage.setItem('settings', JSON.stringify(settings))
+  try {
+    localStorage.setItem('settings', JSON.stringify(settings))
+  } catch {
+    ElMessage.warning('浏览器禁止存储，设置仅在当前页面生效')
+    return
+  }
   ElMessage({ message: '设置已更新', type: 'success' })
 }
 
@@ -114,15 +113,11 @@ function opentool(name: string) {
   window.open(`./#/tools/${name}`, '_blank', 'width=1000,height=900,left=200,popup=yes')
 }
 
-const saved = localStorage.getItem('settings')
-if (saved) {
-  Object.assign(settings, JSON.parse(saved))
-}
 </script>
 
 <style scoped>
-#main {
-  padding: 32px 36px;
+#tools {
+  padding: 28px var(--inset) 112px;
   text-align: left;
   height: 100%;
   overflow: auto;
@@ -157,11 +152,12 @@ if (saved) {
 }
 
 .tool-card {
+  text-align: left;
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 16px 20px;
-  background: var(--bg-color-solid);
+  background: var(--surface);
   border: 1px solid var(--bd-color);
   border-radius: var(--radius-md);
   cursor: pointer;
@@ -195,7 +191,7 @@ if (saved) {
   display: flex;
   flex-direction: column;
   gap: 1px;
-  background: var(--bd-color);
+  background: transparent;
   border: 1px solid var(--bd-color);
   border-radius: var(--radius-md);
   overflow: hidden;
@@ -207,8 +203,9 @@ if (saved) {
   justify-content: space-between;
   align-items: center;
   padding: 16px 20px;
-  background: var(--bg-color-solid);
+  background: var(--surface);
   transition: background var(--transition-fast);
+  gap: 12px;
 }
 
 .setting-item:hover {
@@ -225,5 +222,9 @@ if (saved) {
 .setting-desc {
   font-size: 12px;
   color: var(--text-color-secondary);
+}
+.setting-item .el-select { flex-shrink: 0; }
+@media (max-width: 620px) {
+  .setting-item { padding: 14px; flex-wrap: wrap; }
 }
 </style>

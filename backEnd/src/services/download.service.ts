@@ -1,157 +1,137 @@
-import { FastifyReply } from 'fastify'
-import fs from 'fs'
-import path from 'path'
+import { randomUUID } from 'node:crypto'
+import { createReadStream, createWriteStream } from 'node:fs'
+import { mkdtemp, rm, stat } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Transform } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import axios from 'axios'
-import { lyric, song_url_v1 } from '@neteasecloudmusicapienhanced/api'
-import { loadCookie, TEMP_PATH, ensureTempPath } from '../config'
+import { song_download_url_v1 } from '@neteasecloudmusicapienhanced/api'
+import { File, Picture, ByteVector, PictureType } from 'node-taglib-sharp'
+import { ApiError } from '../session'
+import { getSong } from './song.service'
+import type { SongRef } from '../types'
 
-const taglib = require('node-taglib-sharp')
+const maxBytes = 256 * 1024 * 1024
 
-taglib.Id3v2Settings.forceDefaultVersion = true
-taglib.Id3v2Settings.defaultVersion = 3
-
-ensureTempPath()
-
-function createFileName(
-  query: Record<string, any>,
-  options: Record<string, any>,
-  ext: string,
-): string {
-  if (options.use_origin_name) {
-    const safeName = String(query.origin_name).replace(/[/:*]/g, '_')
-    return safeName + ext
+function mediaUrl(value: string) {
+  const url = new URL(value)
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.port ||
+      !/\.music\.(126\.net|163\.com)$/.test(url.hostname)) {
+    throw new ApiError(502, '不支持的媒体来源')
   }
-  let filename = options.mode
-    ? `${query.title} - ${query.artists}`
-    : `${query.artists} - ${query.title}`
-  filename = filename.replace(/\//g, '_')
-  filename = filename.replace(/\*/g, '＊')
-  filename = filename.replace(/:/g, '：')
-  return `${filename}.${ext}`
+  url.protocol = 'https:'
+  return url.href
 }
 
-function comp(t1: string, t2: string): boolean {
-  if (t1.length === 0) return false
-  if (t2.length === 0) return true
-  const a1 = t1.split(':').map(Number)
-  const a2 = t2.split(':').map(Number)
-  if (a1[0] === a2[0]) return a1[1] <= a2[1]
-  return a1[0] < a2[0]
+async function getCover(url: string) {
+  const { data } = await axios.get<Buffer>(mediaUrl(url), {
+    responseType: 'arraybuffer', timeout: 8_000, maxRedirects: 0, maxContentLength: 8 * 1024 * 1024,
+  })
+  const picture = Picture.fromData(ByteVector.fromByteArray(data))
+  picture.type = PictureType.FrontCover
+  return picture
 }
 
-export async function lyric_download(
-  data: Record<string, any>,
-  reply: FastifyReply,
-): Promise<string> {
-  const options = data.options
-  const query = data.query
-  const result = await lyric({ id: query.id, realIP: "116.25.146.177" })
-  const body = result.body as any
-  const saveName = createFileName(query, options, 'lrc')
-  const savePath = path.join(TEMP_PATH, saveName)
-
+async function writeTags(path: string, song: SongRef) {
+  const cover = song.album.cover ? await getCover(song.album.cover).catch(() => undefined) : undefined
+  const track = File.createFromPath(path)
   try {
-    if (options.tlyric && body.tlyric && body.tlyric.lyric) {
-      const res: string[] = []
-      let lyricLines = body.lrc.lyric.split('\n')
-      let tlyricLines = body.tlyric.lyric.split('\n')
-      if (!Number(tlyricLines[0][1])) {
-        tlyricLines = tlyricLines.slice(1)
-      }
-      const start1 = lyricLines[0].indexOf('[') + 1
-      const start2 = tlyricLines[0].indexOf('[') + 1
-      const end1 = lyricLines[0].indexOf(']')
-      const end2 = tlyricLines[0].indexOf(']')
-      let i = 0
-      let j = 0
-      while (lyricLines.length > i && tlyricLines.length > j) {
-        const s1 = lyricLines[i]
-        const s2 = tlyricLines[j]
-        if (comp(s1.slice(start1, end1), s2.slice(start2, end2))) {
-          res.push(s1)
-          i++
-        } else {
-          res.push(s2)
-          j++
-        }
-      }
-      fs.writeFileSync(savePath, res.join('\n'))
-    } else {
-      fs.writeFileSync(savePath, body.lrc.lyric)
-    }
-    reply.status(200)
-    return JSON.stringify({ filename: saveName })
-  } catch (e) {
-    console.log(e)
-    reply.status(404)
-    return ''
+    if (cover) track.tag.pictures = [cover]
+    track.tag.title = song.title
+    track.tag.album = song.album.name
+    track.tag.performers = song.artists.map(a => a.name)
+    track.save()
+  } finally {
+    track.dispose()
   }
 }
 
-export async function music_download(
-  data: Record<string, any>,
-  reply: FastifyReply,
-): Promise<string> {
-  const options = data.options
-  const query = data.query
-  const result = await song_url_v1({
-    id: query.id,
-    cookie: loadCookie(),
-    level: options.level,
-    realIP: "116.25.146.177",
-  })
-  const body = result.body as any
-  const url = body.data[0].url
-  const type = body.data[0].type
-  const saveName = createFileName(query, options, type)
-  const savePath = path.join(TEMP_PATH, saveName)
-  const stream = fs.createWriteStream(savePath)
-
-  const dlResponse = await axios({ url, responseType: 'stream' })
-  dlResponse.data.pipe(stream)
-
-  return new Promise((resolve) => {
-    stream.on('finish', () => {
-      axios({ url: query.album_img, method: 'GET', responseType: 'arraybuffer' })
-        .then(async (body) => {
-          const cover = {
-            data: taglib.ByteVector.fromByteArray(Buffer.from(body.data)),
-            mimeType: 'image/jpeg',
-            type: taglib.PictureType.FrontCover,
-          }
-          const dest = taglib.File.createFromPath(savePath)
-          dest.tag.pictures = [cover]
-          dest.tag.title = query.title
-          dest.tag.album = query.album
-          dest.tag.performers = query.artists.split(',')
-          dest.save()
-          dest.dispose()
-          reply.status(200)
-          resolve(JSON.stringify({ filename: saveName }))
-        })
-    })
-  })
+interface Ticket {
+  file: string
+  filename: string
+  size: number
+  userId?: number
+  dispose: () => Promise<void>
 }
 
-export function get_file(body: { filename: string }, reply: FastifyReply): void {
-  const filepath = path.join(TEMP_PATH, body.filename)
-  if (fs.existsSync(filepath)) {
-    const stat = fs.statSync(filepath)
-    if (stat.size === 0) {
-      reply.status(404).send('')
-      return
+// A file name is a display label. Only random, short-lived, single-use tickets
+// refer to files, and paths are completely server-generated.
+export class Downloads {
+  private readonly tickets = new Map<string, Ticket>()
+  private active = 0
+
+  async prepare(id: number, options: { level?: string; mode: number }, cookie: string, userId?: number) {
+    if (this.active >= 8 || this.tickets.size >= 40) throw new ApiError(429, '下载任务已满')
+    this.active++
+    try {
+      const { body } = await song_download_url_v1({ id, level: options.level ?? 'exhigh', cookie })
+      const item = body.data as { url?: string; type?: string } | undefined
+      if (body.code !== 200 || !item?.url) throw new ApiError(403, '该歌曲没有下载权限')
+      const url = mediaUrl(item.url)
+      const ext = item.type?.toLowerCase()
+      if (!ext || !['mp3', 'flac', 'm4a', 'wav', 'aac', 'ogg'].includes(ext)) {
+        throw new ApiError(502, '暂不支持该文件格式')
+      }
+      const song = await getSong(id, cookie)
+      const parts = [song.artists.map(a => a.name).join(', '), song.title]
+      if (options.mode) parts.reverse()
+      const title = parts.join(' - ').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_')
+      // Common filesystems limit each name to 255 bytes, not UTF-16 units.
+      let filename = ''
+      let remaining = 255 - ext.length - 1
+      for (const char of Buffer.from(title).toString('utf8')) {
+        remaining -= Buffer.byteLength(char)
+        if (remaining < 0) break
+        filename += char
+      }
+      filename += '.' + ext
+      const dir = await mkdtemp(join(tmpdir(), 'lyricfinder-'))
+      const file = join(dir, 'track.' + ext)
+      const cleanup = () => rm(dir, { recursive: true, force: true })
+      try {
+        const response = await axios.get(url, {
+          timeout: 30_000, signal: AbortSignal.timeout(120_000), maxRedirects: 0, responseType: 'stream',
+        })
+        let bytes = 0
+        const limiter = new Transform({
+          transform(chunk, _, next) {
+            bytes += chunk.length
+            next(bytes > maxBytes ? new ApiError(413, '文件过大') : null, chunk)
+          },
+        })
+        await pipeline(response.data, limiter, createWriteStream(file, { flags: 'wx' }))
+        if (!bytes) throw new ApiError(502, '空文件')
+        await writeTags(file, song)
+        const size = (await stat(file)).size
+        const fileId = randomUUID()
+        const timer = setTimeout(() => {
+          this.tickets.delete(fileId)
+          void cleanup().catch(() => {})
+        }, 5 * 60_000)
+        timer.unref()
+        this.tickets.set(fileId, { file, filename, size, userId, dispose() { clearTimeout(timer); return cleanup() } })
+        return { filename, fileId }
+      } catch (error) {
+        await cleanup()
+        throw error
+      }
+    } finally {
+      this.active--
     }
-    const filename = path.basename(body.filename)
-    console.log(stat.size)
-    reply.header('Content-Type', 'application/octet-stream')
-    reply.header('Content-Length', stat.size)
-    reply.header('Content-Disposition', `attachment; filename="${encodeURIComponent(filename)}"`)
-    let readStream = fs.createReadStream(filepath)
-    readStream.on('close', () => {
-      fs.rmSync(filepath)
-    })
-    reply.send(readStream)
-  } else {
-    reply.status(404).send('')
+  }
+
+  take(fileId: string, userId?: number) {
+    const ticket = this.tickets.get(fileId)
+    if (!ticket || ticket.userId !== userId) throw new ApiError(404, '文件不存在或已过期')
+    this.tickets.delete(fileId)
+    const stream = createReadStream(ticket.file)
+    stream.once('close', () => { void ticket.dispose().catch(() => {}) })
+    return { stream, filename: ticket.filename, size: ticket.size }
+  }
+
+  async close() {
+    await Promise.allSettled(Array.from(this.tickets.values(), ticket => ticket.dispose()))
+    this.tickets.clear()
   }
 }

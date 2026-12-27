@@ -1,7 +1,10 @@
 import { ElMessage, ElNotification } from 'element-plus'
+import { isAxiosError } from 'axios'
+import type { SongRef } from '../../../shared/contracts'
+import { loadSettings, type AppSettings } from '@/stores/settings'
 import axios from '@/utils/request'
-
-const default_setting = { mode: 0, lyric: true, tlyric: true, level: 'exhigh' }
+import { DirectoryWriter, isCancelled, lyricFileName, pickDirectory, runBatch, saveFile } from './files'
+import { lyricBlob } from './lyrics.service'
 
 const enum DownloadStatus {
   Waiting = 0,
@@ -14,44 +17,47 @@ interface DownloadItem {
   title: string
   album: string
   artists: string
-  album_img: string
   status: DownloadStatus
   progress: number
+  notice?: string
 }
 
-interface SongInfo {
-  id: number
-  title: string
-  album: { name: string; cover: string }
-  artists: { name: string }[]
+interface PreparedFile {
+  filename: string
+  fileId: string
 }
 
 export class DownloadQueue {
   items: DownloadItem[] = []
   completedItems: DownloadItem[] = []
-  total = 0
-  private isDownloading = false
+  private active?: AbortController
 
-  add(song: SongInfo): void {
-    this.total += 1
-    const item: DownloadItem = {
+  constructor(private readonly settings = loadSettings) {}
+
+  cancel(): void {
+    this.active?.abort()
+  }
+
+  add(song: SongRef): void {
+    if (this.items.some(item => item.id === song.id)) {
+      ElMessage.info('歌曲已在下载队列中')
+      return
+    }
+    this.items.push({
       id: song.id,
       title: song.title,
       album: song.album.name,
-      artists: song.artists.map((artist) => artist.name).join(' / '),
-      album_img: song.album.cover,
+      artists: song.artists.map(artist => artist.name).join(' / '),
       status: DownloadStatus.Waiting,
       progress: 0
-    }
-    this.items.push(item)
-    ElMessage({ message: '添加成功', type: 'success' })
+    })
+    ElMessage.success('添加成功')
   }
 
   remove(index: number): void {
-    if (!this.items[index]) return
-    this.total -= 1
+    if (this.items[index]?.status !== DownloadStatus.Waiting) return
     this.items.splice(index, 1)
-    ElMessage({ message: '删除成功', type: 'success' })
+    ElMessage.success('删除成功')
   }
 
   get length(): number {
@@ -59,158 +65,109 @@ export class DownloadQueue {
   }
 
   async downloadAll(): Promise<void> {
-    if (this.isDownloading) {
-      ElMessage({ message: '下载任务进行中', type: 'warning' })
+    if (this.active) {
+      ElMessage.warning('下载任务进行中')
+      return
+    }
+    if (!this.items.length) {
+      ElMessage.warning('没有待下载的任务')
       return
     }
 
-    const downloader = new FileDownloader((item) => this.moveToCompleted(item))
-    for (const item of this.items) {
-      if (item.status === DownloadStatus.Waiting) {
+    this.active = new AbortController()
+    const { signal } = this.active
+    try {
+      let writer: DirectoryWriter | undefined
+      try {
+        const directory = await pickDirectory()
+        if (signal.aborted) return
+        if (directory) writer = new DirectoryWriter(directory, signal)
+      } catch (error) {
+        if (!signal.aborted && !isCancelled(error)) ElMessage.error('无法打开所选文件夹，请检查权限')
+        return
+      }
+
+      const batch = [...this.items]
+      for (const item of batch) {
         item.status = DownloadStatus.Preparing
         item.progress = 0
-        downloader.addTask(item)
+        item.notice = undefined
       }
-    }
-
-    if (downloader.total === 0) {
-      ElMessage({ message: '没有待下载的任务', type: 'warning' })
-      return
-    }
-
-    this.isDownloading = true
-    try {
-      const { failed } = await downloader.execute()
-      if (failed === 0) {
-        ElNotification({ title: '成功', message: '下载完成', type: 'success' })
-      } else {
-        ElNotification({ title: '部分失败', message: `${failed} 个任务下载失败`, type: 'warning' })
-      }
+      const settings = { ...this.settings() }
+      let failed = 0
+      let warnings = 0
+      await runBatch(batch, async item => {
+        try {
+          await downloadItem(item, settings, signal, writer)
+          if (signal.aborted) return
+          if (item.notice) warnings++
+          item.progress = 100
+          this.items.splice(this.items.indexOf(item), 1)
+          this.completedItems.unshift(item)
+        } catch (error) {
+          if (signal.aborted) return
+          failed++
+          item.status = DownloadStatus.Waiting
+          item.progress = 0
+          const status = isAxiosError(error) ? error.response?.status : undefined
+          if (status === 403) item.notice = '当前账号没有下载权限'
+          else if (status === 429) item.notice = '下载任务已满，请稍后重试'
+          else item.notice = '下载失败，可重试'
+        }
+      }, signal)
+      if (signal.aborted) return
+      ElNotification({
+        title: failed || warnings ? '请检查下载结果' : '下载完成',
+        message: '成功 ' + (batch.length - failed - warnings) + '，跳过或部分完成 ' + warnings + '，失败 ' + failed,
+        type: failed || warnings ? 'warning' : 'success'
+      })
     } finally {
-      this.isDownloading = false
-    }
-  }
-
-  private moveToCompleted(item: DownloadItem): void {
-    const index = this.items.indexOf(item)
-    if (index !== -1) {
-      this.items.splice(index, 1)
-    }
-
-    if (!this.completedItems.includes(item)) {
-      this.completedItems.unshift(item)
+      if (signal.aborted) {
+        for (const item of this.items) {
+          item.status = DownloadStatus.Waiting
+          item.progress = 0
+        }
+      }
+      this.active = undefined
     }
   }
 }
 
-class FileDownloader {
-  pendingItems: DownloadItem[] = []
-  total = 0
+async function downloadItem(item: DownloadItem, settings: AppSettings, signal: AbortSignal, writer?: DirectoryWriter) {
+  const { data } = await axios.post<PreparedFile>('/api/download/music', {
+    query: { id: item.id },
+    options: { mode: settings.mode, level: settings.level }
+  }, { timeout: 180000, signal })
+  signal.throwIfAborted()
+  if (!data.fileId || !data.filename) throw new Error('Invalid download response')
 
-  constructor(private readonly onItemComplete: (item: DownloadItem) => void) {}
-
-  addTask(item: DownloadItem): void {
-    this.pendingItems.push(item)
-    this.total++
-  }
-
-  async execute(): Promise<{ failed: number }> {
-    const dirHandle = await this.pickDirectory()
-    const settings = this.getSettings()
-    const results = await Promise.allSettled(
-      this.pendingItems.map((item) => this.downloadItem(item, settings, dirHandle))
-    )
-
-    return {
-      failed: results.filter((result) => result.status === 'rejected').length
+  item.status = DownloadStatus.Downloading
+  const music = await axios.post<Blob>('/api/file', { fileId: data.fileId }, {
+    signal,
+    timeout: 300000,
+    responseType: 'blob',
+    onDownloadProgress({ loaded, total }) {
+      if (total) item.progress = Math.min(99, Math.floor(loaded / total * 100))
     }
+  })
+  signal.throwIfAborted()
+  if (!music.data.size) throw new Error('Empty download')
+  if (await saveFile(data.filename, music.data, writer) === 'skipped') {
+    item.notice = '同名文件已存在，已跳过'
+    return
   }
 
-  private async downloadItem(
-    item: DownloadItem,
-    settings: typeof default_setting,
-    dirHandle: FileSystemDirectoryHandle | null
-  ): Promise<void> {
+  if (settings.lyric) {
     try {
-      const filenames = await this.prepareFiles(item, settings)
-      await this.saveFiles(filenames, item, dirHandle)
-      item.status = DownloadStatus.Downloading
-      item.progress = 100
-      this.onItemComplete(item)
-    } catch (error) {
-      item.status = DownloadStatus.Waiting
-      item.progress = 0
-      throw error
-    }
-  }
-
-  private async prepareFiles(item: DownloadItem, settings: typeof default_setting): Promise<string[]> {
-    const filenames: string[] = []
-    const musicResult = await axios.post('/api/download/music', {
-      query: item,
-      options: settings
-    })
-    filenames.push(musicResult.data.filename)
-
-    if (settings.lyric) {
-      const lyricResult = await axios.post('/api/download/lyric', {
-        query: item,
-        options: settings
-      })
-      filenames.push(lyricResult.data.filename)
-    }
-
-    return filenames
-  }
-
-  private async pickDirectory(): Promise<FileSystemDirectoryHandle | null> {
-    const win = window as Window & {
-      showDirectoryPicker?: (options: { id: string, mode: 'readwrite' }) => Promise<FileSystemDirectoryHandle>
-    }
-
-    if (typeof win.showDirectoryPicker !== 'function') {
-      return null
-    }
-
-    return win.showDirectoryPicker({ id: 'permission', mode: 'readwrite' }).catch(() => null)
-  }
-
-  private getSettings(): typeof default_setting {
-    try {
-      return JSON.parse(localStorage.getItem('settings') ?? 'null') ?? default_setting
-    } catch {
-      return default_setting
-    }
-  }
-
-  async saveFiles(filenames: string[], item: DownloadItem, dirHandle: FileSystemDirectoryHandle | null): Promise<void> {
-    item.status = DownloadStatus.Downloading
-    for (const filename of filenames) {
-      const result = await axios({
-        method: 'post',
-        responseType: 'blob',
-        data: { filename },
-        url: '/api/file',
-        onDownloadProgress(event) {
-          const percent = Math.floor(event.loaded / (event.total ?? 1) * 100)
-          item.progress = percent
-        }
-      })
-      if (dirHandle) {
-        const fileHandle = await dirHandle.getFileHandle(filename, { create: true })
-        const writable = await fileHandle.createWritable()
-        await writable.write(result.data)
-        await writable.close()
-      } else {
-        const url = URL.createObjectURL(result.data)
-        const link = document.createElement('a')
-        link.href = url
-        link.download = filename
-        document.body.appendChild(link)
-        link.click()
-        document.body.removeChild(link)
-        URL.revokeObjectURL(url)
+      signal.throwIfAborted()
+      const blob = await lyricBlob(item.id, settings.tlyric, signal)
+      signal.throwIfAborted()
+      if (!blob) item.notice = '音频已保存，暂无歌词'
+      else if (await saveFile(lyricFileName(data.filename), blob, writer) === 'skipped') {
+        item.notice = '音频已保存，保留已有歌词'
       }
+    } catch {
+      item.notice = '音频已保存，歌词下载失败'
     }
   }
 }

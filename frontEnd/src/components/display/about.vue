@@ -15,9 +15,9 @@ import Post from '@/md/about.md'
     margin-bottom: 10px;
     padding: 32px;
     border-radius: var(--radius-lg);
-    width: 80%;
+    width: min(100%, 780px);
     border: 1px solid var(--bd-color);
-    background: var(--bg-color-solid);
+    background: var(--surface);
     color: var(--text-color);
     font-size: 15px;
     line-height: 1.8;
@@ -58,6 +58,10 @@ import Post from '@/md/about.md'
     align-items: center;
     overflow: auto;
     box-sizing: border-box;
-    padding: 0 36px;
+    padding: 0 var(--inset);
+}
+@media (max-width: 620px) {
+    #post { padding: 16px; }
+    #post h1 { font-size: 24px; }
 }
 </style>

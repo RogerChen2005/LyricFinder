@@ -1,5 +1,5 @@
 <template>
-    <el-dialog v-model="visible" title="更新日志" width="500px" append-to-body :close-on-click-modal="false">
+    <el-dialog v-model="visible" title="更新日志" width="min(500px, 94vw)" append-to-body :close-on-click-modal="false">
         <div class="changelog" v-html="content"></div>
         <template #footer>
             <el-button type="primary" @click="close">知道了</el-button>
@@ -9,7 +9,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { marked } from 'marked'
+import { useSessionStore } from '@/stores/session'
 import changelogMd from '@/md/CHANGELOG.md?raw'
 import pkg from '../../package.json'
 
@@ -20,23 +20,25 @@ const visible = ref(false)
 const content = ref('')
 
 onMounted(async () => {
-    const cookie = localStorage.getItem('cookie')
-    const seen = localStorage.getItem(CHANGELOG_KEY)
-    if (cookie && seen !== CURRENT_VERSION) {
+    const session = useSessionStore()
+    let seen
+    try { seen = localStorage.getItem(CHANGELOG_KEY) } catch { return }
+    if (session.loggedIn && seen !== CURRENT_VERSION) {
+        const { marked } = await import('marked')
         content.value = await marked(changelogMd)
         visible.value = true
     }
 })
 
 function close() {
-    localStorage.setItem(CHANGELOG_KEY, CURRENT_VERSION)
+    try { localStorage.setItem(CHANGELOG_KEY, CURRENT_VERSION) } catch { /* Session only. */ }
     visible.value = false
 }
 </script>
 
 <style scoped>
 .changelog {
-    max-height: 400px;
+    max-height: min(400px, 48vh);
     overflow-y: auto;
     line-height: 1.6;
     color: var(--text-color-secondary);

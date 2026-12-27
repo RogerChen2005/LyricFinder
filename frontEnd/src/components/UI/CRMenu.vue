@@ -1,6 +1,6 @@
 <template>
-    <div id="mask" @click.self="handleClose" v-if="visible">
-        <div ref="bg" id="bg">
+    <div id="mask" @keydown.esc="handleClose" @click.self="handleClose" v-if="visible">
+        <div ref="bg" id="bg" class="glass">
             <div id="content">
                 <slot name="content"></slot>
             </div>
@@ -9,7 +9,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 
 defineProps<{
     visible?: boolean
@@ -26,13 +26,13 @@ function handleClose() {
     setTimeout(() => emit('update:visible', false), 150)
 }
 
-function handleOpen(x: number, y: number) {
-    setTimeout(() => {
-        if (bg.value) {
-            bg.value.style.top = `${y}px`
-            bg.value.style.left = `${x}px`
-        }
-    }, 0)
+async function handleOpen(x: number, y: number) {
+    await nextTick()
+    const panel = bg.value
+    if (!panel) return
+    panel.style.top = Math.max(8, Math.min(y, window.innerHeight - panel.offsetHeight - 8)) + 'px'
+    panel.style.left = Math.max(8, Math.min(x, window.innerWidth - panel.offsetWidth - 8)) + 'px'
+    panel.querySelector('button')?.focus({ preventScroll: true })
 }
 
 defineExpose({ handleOpen })
@@ -77,8 +77,10 @@ defineExpose({ handleOpen })
     width: auto;
     height: auto;
     max-width: 80%;
+    max-height: calc(100% - 32px);
+    overflow: auto;
     border: 1px solid var(--bd-color);
-    background-color: var(--bg-color-elevated);
+    background-color: var(--glass-thick);
     border-radius: var(--radius-md);
     box-shadow: var(--shadow-lg);
     animation: cui-rmenu-appear .2s cubic-bezier(0.16, 1, 0.3, 1);

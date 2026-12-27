@@ -1,39 +1,51 @@
 <template>
   <div id="shell">
-    <aside id="sidebar">
+    <aside id="sidebar" class="glass">
       <div id="logo">
-        <img :src="icon" />
+        <img :src="icon" alt="" />
         <span>LyricFinder</span>
       </div>
       <nav id="nav">
-        <a v-for="(item, i) in navItems" :key="item.path"
-          :class="{ active: current_tab === i }"
-          @click="onHandleSelect(i)">
-          <box-icon :name="item.icon" :type="item.type || 'regular'" :color="current_tab === i ? 'var(--accent)' : 'var(--text-color-secondary)'" />
+        <router-link v-for="item in navItems" :key="item.path" :to="item.path"
+          :class="{ active: currentPath === item.path }" :title="item.label" :aria-label="item.label">
+          <box-icon :name="item.icon" :type="item.type || 'regular'" :color="currentPath === item.path ? 'var(--accent)' : 'var(--text-color-secondary)'" />
           <span>{{ item.label }}</span>
           <el-badge v-if="item.badge" :value="store.queue?.length" :hidden="store.queue?.length === 0" />
-        </a>
+        </router-link>
       </nav>
     </aside>
-    <div id="content-area">
+    <div id="content-area" :class="{ docked: playerVisible }">
       <header id="search-header">
-        <div id="search-box">
+        <div id="search-box" class="glass">
           <box-icon name="search" color="var(--text-color-tertiary)" size="18px" />
-          <input v-model="search_text" @keydown.enter="search" placeholder="搜索歌曲、歌手、专辑、歌单，或粘贴网易云链接..." />
+          <input ref="searchBox" v-model="search_text" @keydown.enter="search" aria-label="搜索"
+            type="search" maxlength="200" :placeholder="compact ? '搜索音乐' : '搜索歌曲、歌手、专辑、歌单，或粘贴网易云链接…'" />
+          <kbd v-if="!search_text">/</kbd>
         </div>
+        <button id="show_button" class="glass" aria-label="展开播放器" v-if="!playerVisible" @click="playerVisible = true">
+          <box-icon color="var(--accent)" type="solid" name="music" size="sm" />
+        </button>
+        <router-link class="account-link glass" :to="session.loggedIn ? '/user' : '/login'">
+          <box-icon v-if="!session.loggedIn" size="19px" name="user" />
+          <el-avatar v-if="session.profile" :size="30" :src="session.profile.avatarUrl" />
+          <span>{{ session.profile?.nickname || '扫码登录' }}</span>
+        </router-link>
       </header>
       <main id="main">
         <router-view></router-view>
       </main>
     </div>
   </div>
-  <MusicPlayer ref="player" />
+  <MusicPlayer v-model:visible="playerVisible" />
   <ChangelogDialog />
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { useMediaQuery } from '@/composables/useMediaQuery'
+import { useSessionStore } from '@/stores/session'
+import { searchTarget } from '@/utils/navigation'
 import { useAppStore } from '@/stores'
 import MusicPlayer from './MusicPlayer.vue'
 import ChangelogDialog from './ChangelogDialog.vue'
@@ -48,49 +60,34 @@ const navItems = [
   { path: '/about', icon: 'info-circle', label: '关于', type: '' },
 ]
 
+const compact = useMediaQuery('(max-width: 620px)')
 const store = useAppStore()
+const playerVisible = ref(false)
 const router = useRouter()
 
-const current_tab = ref(0)
+const route = useRoute()
+const session = useSessionStore()
+const currentPath = computed(() => route.path === '/playlist' ? '/list' : route.path)
 const search_text = ref('')
+watch(() => route.query.key, key => {
+  if (typeof key === 'string') search_text.value = key
+}, { immediate: true })
 
-function query_finder(key: string, query: string): string | undefined {
-  const queries = query.split('&')
-  for (const i of queries) {
-    const temp = i.split('=')
-    if (temp[0] === key) return temp[1]
-  }
+const searchBox = ref<HTMLInputElement>()
+function focusSearch(event: KeyboardEvent) {
+  if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return
+  if (event.target instanceof HTMLElement && event.target.closest('input, textarea, [contenteditable=true], [role=dialog]')) return
+  if (document.querySelector('[role=dialog][aria-modal=true]')) return
+  event.preventDefault()
+  searchBox.value?.focus()
 }
+onMounted(() => window.addEventListener('keydown', focusSearch))
+onUnmounted(() => window.removeEventListener('keydown', focusSearch))
 
-function search() {
-  if (search_text.value.startsWith('https://y.music.163.com') || search_text.value.startsWith('http://music.163.com')) {
-    const start = search_text.value.lastIndexOf('/')
-    const mid = search_text.value.indexOf('?')
-    const path = search_text.value.substring(start + 1, mid)
-    const id = query_finder('id', search_text.value.substring(mid + 1))
-    switch (path) {
-      case 'playlist':
-        router.push(`/playlist?id=${id}`)
-        return
-      case 'album':
-        router.push(`/album?id=${id}`)
-        return
-      case 'artist':
-        router.push(`/artist?id=${id}`)
-        return
-    }
-    const s = search_text.value.split('/')
-    if (s[3] === 'album') {
-      router.push(`/album?id=${s[4]}`)
-      return
-    }
-  }
-  router.push(`/search/all?key=${search_text.value}`)
-}
-
-function onHandleSelect(index: number) {
-  current_tab.value = index
-  router.push(navItems[index].path)
+function search(event: KeyboardEvent) {
+  if (event.isComposing) return
+  const target = searchTarget(search_text.value)
+  if (target) router.push(target)
 }
 </script>
 
@@ -143,144 +140,167 @@ function onHandleSelect(index: number) {
 <style scoped>
 #shell {
   display: flex;
+  gap: var(--shell-gap);
+  padding: var(--shell-gap);
   width: 100%;
   height: 100%;
-  background: var(--bg-color);
-}
-
-/* Sidebar */
-#sidebar {
-  width: var(--sidebar-width);
-  min-width: var(--sidebar-width);
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  padding: 20px 12px;
-  background: var(--bg-color-solid);
-  border-right: 1px solid var(--bd-color);
   box-sizing: border-box;
 }
-
+#sidebar {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 var(--sidebar-width);
+  box-sizing: border-box;
+  border-radius: var(--radius-xl);
+  padding: 22px 14px 16px;
+  min-height: 0;
+  overflow: auto;
+}
 #logo {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 8px 12px;
-  margin-bottom: 28px;
+  gap: 11px;
+  margin: 0 7px 32px 9px;
+  font-size: 20px;
+  letter-spacing: -.7px;
+  font-weight: 720;
 }
-
-#logo img {
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-sm);
-}
-
-#logo span {
-  font-size: 18px;
-  font-weight: 700;
-  color: var(--text-color);
-  letter-spacing: -0.3px;
-}
-
-/* Navigation */
+#logo img { width: 32px; height: 32px; object-fit: contain; filter: drop-shadow(0 2px 3px #16315d13); }
 #nav {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
   flex: 1;
+  flex-direction: column;
+  gap: 6px;
 }
-
 #nav a {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 14px;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  font-size: 14px;
+  gap: 13px;
+  padding: 0 16px;
+  height: 46px;
+  flex-shrink: 0;
   font-weight: 500;
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  font-size: 15px;
   color: var(--text-color-secondary);
-  transition: all var(--transition-fast);
+  transition: background var(--transition-fast), color var(--transition-fast);
   text-decoration: none;
   position: relative;
 }
-
-#nav a:hover {
-  background: var(--bg-color-solid-hover);
-  color: var(--text-color);
-}
-
+#nav a:nth-last-child(2) { margin-top: auto; }
+#nav a:hover, .account-link:hover { background: var(--surface-hover); color: var(--text-color); }
 #nav a.active {
-  background: var(--accent-subtle);
+  background: var(--glass-selected);
+  border-color: var(--glass-rim);
   color: var(--accent);
-  font-weight: 600;
+  font-weight: 650;
+  box-shadow: inset 0 1px var(--glass-shine), var(--shadow-sm);
 }
-
-#nav a .el-badge {
-  margin-left: auto;
-}
-
-/* Content area */
-#content-area {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  height: 100%;
-}
-
-/* Header */
-#search-header {
-  height: var(--header-height);
-  min-height: var(--header-height);
-  display: flex;
-  align-items: center;
-  padding: 0 28px;
-  background: var(--bg-color-glass);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border-bottom: 1px solid var(--bd-color);
-  position: sticky;
-  top: 0;
-  z-index: 100;
-}
-
+#nav a .el-badge { margin-left: auto; }
+#content-area { flex: 1; display: flex; flex-direction: column; gap: var(--shell-gap); min-width: 0; }
+#search-header { display: flex; align-items: center; gap: 12px; }
 #search-box {
   display: flex;
   align-items: center;
   gap: 10px;
-  width: 100%;
-  max-width: 560px;
-  padding: 8px 16px;
-  background: var(--bg-color);
-  border: 1px solid var(--bd-color);
-  border-radius: var(--radius-full);
-  transition: all var(--transition-fast);
+  padding: 0 16px;
+  height: 46px;
+  box-sizing: border-box;
+  min-width: 0;
+  width: min(530px, 100%);
+  border-radius: 999px;
+  transition: background var(--transition-fast), box-shadow var(--transition-fast);
 }
-
 #search-box:focus-within {
+  background: var(--glass-thick);
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-subtle);
+  box-shadow: 0 0 0 3px var(--accent-subtle), var(--shadow-md);
 }
-
 #search-box input {
+  width: 0;
   flex: 1;
   border: none;
   outline: none;
   background: transparent;
   font-size: 14px;
   color: var(--text-color);
-  font-family: inherit;
 }
-
-#search-box input::placeholder {
-  color: var(--text-color-tertiary);
-}
-
-/* Main */
+#search-box input::placeholder { color: var(--text-color-secondary); }
+kbd { border: 1px solid var(--bd-color-strong); padding: 2px 6px; font-size: 12px; border-radius: 6px; color: var(--text-color-secondary); }
 #main {
   flex: 1;
-  overflow: hidden;
-  padding: 0;
+  min-height: 0;
+  overflow: auto;
+  background: var(--pane);
+  border: 1px solid var(--glass-rim);
+  border-radius: var(--radius-xl);
+  box-shadow: inset 0 1px var(--glass-shine), var(--glass-depth);
+}
+#show_button {
+  width: 46px;
+  height: 46px;
+  flex: none;
+  border-radius: 50%;
+  margin-left: auto;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: transform var(--transition-fast);
+}
+#show_button:hover { transform: scale(1.06); }
+.docked { padding-bottom: 103px; }
+.docked .account-link { margin-left: auto; }
+.account-link {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 17px;
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--text-color);
+  text-decoration: none;
+  border-radius: 999px;
+}
+.account-link span { max-width: 128px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 850px) {
+  #sidebar { padding-inline: 8px; }
+  #logo { margin: 0 auto 24px; }
+  #logo span, #nav a span, kbd { display: none; }
+  #nav a { justify-content: center; gap: 0; padding: 0; }
+  #nav a .el-badge { position: absolute; right: 0; top: 0; }
+}
+@media (max-width: 620px) {
+  #shell { padding-top: max(8px, env(safe-area-inset-top)); padding-bottom: calc(78px + env(safe-area-inset-bottom)); }
+  #sidebar {
+    z-index: 300;
+    position: fixed;
+    inset: auto var(--shell-gap) calc(8px + env(safe-area-inset-bottom));
+    padding: 5px;
+    border-radius: 26px;
+  }
+  #nav { flex-direction: row; gap: 0; }
+  #nav a {
+    height: 50px;
+    flex: 1;
+    flex-direction: column;
+    gap: 1px;
+    border-radius: 20px;
+    font-size: 10px;
+  }
+  #nav a span { display: block; }
+  #logo { display: none; }
+  #main { border-radius: 20px; }
+  .docked { padding-bottom: 79px; }
+  #search-header { gap: 8px; }
+  #search-box { padding-inline: 12px; }
+  #search-box input { font-size: 16px; }
+  #search-box input::placeholder { font-size: 14px; }
+  .account-link { padding: 0 12px; font-size: 13px; gap: 5px; }
+  .account-link span { max-width: 65px; }
+  #search-box { flex: 1; }
 }
 </style>

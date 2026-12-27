@@ -1,282 +1,276 @@
 <template>
     <el-container id="main">
-        <template v-if="!supported">
-            <el-main class="unsupported">
-                <el-empty description="浏览器不支持 File System Access API，请使用 Chrome 或 Edge" />
-            </el-main>
-        </template>
-        <template v-else>
-            <el-main>
-                <div class="header">
-                    <el-button type="primary" @click="selectFolder">选择文件夹</el-button>
-                    <el-text v-if="dirName" style="margin-left: 12px;">{{ dirName }}</el-text>
-                    <el-button v-if="matches.length" type="success" style="margin-left: auto;" @click="downloadSelected" :loading="downloading">下载勾选歌词</el-button>
-                </div>
+        <el-main v-if="!supported" class="unsupported">
+            <el-empty description="浏览器不支持 File System Access API，请使用 Chrome 或 Edge" />
+        </el-main>
+        <el-main v-else>
+            <div class="header">
+                <el-button type="primary" @click="selectFolder" :disabled="busy">选择文件夹</el-button>
+                <el-text>{{ dirName }}</el-text>
+                <el-text v-if="scanning">正在匹配 {{ matches.length }} / {{ total }}</el-text>
+                <el-button v-if="matches.some(row => row.status === 'searchError')" :disabled="busy"
+                    @click="retrySearch">重试搜索失败项</el-button>
+                <el-button v-if="matches.length" type="success" style="margin-left: auto;"
+                    @click="downloadSelected" :disabled="busy || !eligible.length" :loading="downloading">
+                    下载勾选歌词 ({{ eligible.length }})
+                </el-button>
+            </div>
+            <p class="hint">在本地读取音频标签，将歌名（缺失时使用文件名）和歌手提交搜索。已有同名歌词会跳过。请核对匹配结果后勾选。</p>
 
-                <el-table v-if="matches.length" :data="matches" style="width: 100%; margin-top: 16px;"
-                    v-loading="scanning" :header-cell-style="{ background: 'var(--bg-color)', color: 'var(--text-color-secondary)' }">
-                    <el-table-column type="index" width="50" />
-                    <el-table-column label="本地文件" min-width="180">
-                        <template #default="{ row }">
-                            <div>{{ row.localTitle }}</div>
-                            <div style="font-size: 12px; color: var(--text-color-secondary);">{{ row.localArtists }}</div>
+            <el-table v-if="matches.length" ref="table" :data="matches" row-key="fileName"
+                @selection-change="onSelection" :header-cell-style="{ background: 'var(--bg-color)' }">
+                <el-table-column type="selection" width="48" :selectable="selectable" />
+                <el-table-column label="本地文件" min-width="190">
+                    <template #default="{ row }">
+                        <div>{{ row.fileName }}</div>
+                        <div class="hint">{{ [row.title, row.artist, row.album].filter(Boolean).join(' · ') }}</div>
+                    </template>
+                </el-table-column>
+                <el-table-column label="匹配结果" min-width="190">
+                    <template #default="{ row }">
+                        <template v-if="row.candidate">
+                            <div>{{ row.candidate.title }}</div>
+                            <div class="hint">{{ formatArtists(row.candidate) }} · {{ row.candidate.album.name }}</div>
                         </template>
-                    </el-table-column>
-                    <el-table-column label="匹配结果" min-width="180">
-                        <template #default="{ row }">
-                            <template v-if="row.matchedId">
-                                <div>{{ row.matchedTitle }}</div>
-                                <div style="font-size: 12px; color: var(--text-color-secondary);">{{ row.matchedArtists }}</div>
-                            </template>
-                            <el-text v-else type="warning">未匹配</el-text>
-                        </template>
-                    </el-table-column>
-                    <el-table-column label="状态" width="120">
-                        <template #default="{ row }">
-                            <el-tag v-if="row.status === 'pending'" type="info">等待</el-tag>
-                            <el-tag v-else-if="row.status === 'downloading'" type="primary">下载中</el-tag>
-                            <el-tag v-else-if="row.status === 'done'" type="success">完成</el-tag>
-                            <el-tag v-else-if="row.status === 'error'" type="danger">失败</el-tag>
-                        </template>
-                    </el-table-column>
-                    <el-table-column fixed="right" label="操作" width="160">
-                        <template #default="{ row, $index }">
-                            <el-button link type="primary" size="small" @click="editMatch($index)">修改</el-button>
-                            <el-button link type="danger" size="small" @click="removeMatch($index)">移除</el-button>
-                        </template>
-                    </el-table-column>
-                    <el-table-column type="selection" width="50" />
-                </el-table>
-            </el-main>
-        </template>
+                        <span v-else>—</span>
+                    </template>
+                </el-table-column>
+                <el-table-column label="状态" width="120">
+                    <template #default="{ row }">
+                        <el-tag :type="statusType(row)">{{ statusLabel(row) }}</el-tag>
+                    </template>
+                </el-table-column>
+                <el-table-column fixed="right" label="操作" width="150">
+                    <template #default="{ row, $index }">
+                        <el-button v-if="row.status === 'review'" link type="primary" :disabled="busy"
+                            @click="row.status = 'ready'">确认</el-button>
+                        <el-button v-if="row.status !== 'done' && row.status !== 'skipped'" link type="primary"
+                            :disabled="busy" @click="editMatch(row)">修改</el-button>
+                        <el-button link type="danger" :disabled="busy" @click="removeMatch(row, $index)">移除</el-button>
+                    </template>
+                </el-table-column>
+            </el-table>
+        </el-main>
     </el-container>
 
-    <!-- Search dialog -->
-    <el-dialog v-model="dialog.show" title="手动匹配" width="700px" append-to-body class="search-dialog">
-        <el-input v-model="dialog.key" placeholder="搜索关键词" @keyup.enter="searchCurrent">
-            <template #append>
-                <el-button @click="searchCurrent">搜索</el-button>
-            </template>
+    <el-dialog v-model="dialog.show" title="手动匹配" width="min(700px, 95vw)" append-to-body @close="searchRequest?.abort()">
+        <el-input v-model="dialog.key" placeholder="搜索关键词" @keyup.enter="searchPage(1)">
+            <template #append><el-button @click="searchPage(1)">搜索</el-button></template>
         </el-input>
-        <el-table :data="dialog.results" style="width: 100%; margin-top: 12px;" v-loading="dialog.loading">
-            <el-table-column type="index" width="50" />
+        <el-table :data="dialog.results" style="margin-top: 12px;" v-loading="dialog.loading" empty-text="无匹配结果">
             <el-table-column prop="title" label="名称" />
             <el-table-column label="歌手">
-                <template #default="{ row }">
-                    {{ formatArtists(row.artists) }}
-                </template>
+                <template #default="{ row }">{{ formatArtists(row) }}</template>
             </el-table-column>
             <el-table-column prop="album.name" label="专辑" />
-            <el-table-column fixed="right" label="操作" width="80">
-                <template #default="{ $index }">
-                    <el-button link type="primary" size="small" @click="chooseMatch($index)">选择</el-button>
+            <el-table-column label="操作" width="80">
+                <template #default="{ row }">
+                    <el-button link type="primary" @click="chooseMatch(row)">选择</el-button>
                 </template>
             </el-table-column>
         </el-table>
         <el-pagination v-if="dialog.total > 30" style="margin-top: 12px; justify-content: center;"
-            @current-change="searchPage" :page-size="30" background layout="prev, pager, next" :total="dialog.total" />
+            :current-page="dialog.page" @current-change="searchPage" :page-size="30"
+            background layout="prev, pager, next" :total="dialog.total" />
     </el-dialog>
 </template>
 
 <script setup lang="ts">
-import { ref, reactive } from 'vue'
+/// <reference lib="dom.asynciterable" />
+import { computed, onBeforeUnmount, reactive, ref } from 'vue'
 import axios from '@/utils/request'
-import { ElMessage } from 'element-plus'
+import { ElMessage, type TableInstance } from 'element-plus'
 import { parseBlob } from 'music-metadata'
+import type { SongRef } from '../../../shared/contracts'
+import { useAppStore } from '@/stores'
+import { canPickDirectory, isCancelled, lyricFileName, pickDirectory, runBatch } from '@/services/files'
+import { canDownload, matchTrack, writeSelected, type MatchRow } from './folder-lyrics'
 
-const AUDIO_EXTS = new Set(['.mp3', '.flac', '.wav', '.aac', '.ogg', '.m4a', '.wma', '.opus'])
-
-function formatArtists(artists: any): string {
-    if (typeof artists === 'string') return artists
-    if (Array.isArray(artists)) return artists.map(a => a.name || a).join(', ')
-    return ''
-}
-
-interface MatchItem {
-    fileName: string
-    localTitle: string
-    localArtists: string
-    localAlbum: string
-    matchedId: number | null
-    matchedTitle: string
-    matchedArtists: string
-    matchedAlbum: string
-    selected: boolean
-    status: 'pending' | 'downloading' | 'done' | 'error'
-    fileHandle: FileSystemFileHandle
-}
-
-const supported = typeof (window as any).showDirectoryPicker === 'function'
-
+const store = useAppStore()
+const supported = canPickDirectory()
 const dirName = ref('')
-const matches = ref<MatchItem[]>([])
+const matches = ref<MatchRow[]>([])
+const total = ref(0)
 const scanning = ref(false)
 const downloading = ref(false)
-let dirHandle: FileSystemDirectoryHandle | null = null
+const busy = computed(() => scanning.value || downloading.value)
+const table = ref<TableInstance>()
+const selected = ref<MatchRow[]>([])
+const eligible = computed(() => selected.value.filter(canDownload))
+const lifetime = new AbortController()
+const { signal } = lifetime
+let directory: FileSystemDirectoryHandle | undefined
+let searchRequest: AbortController | undefined
 
-const dialog = reactive({
-    show: false,
-    key: '',
-    index: 0,
-    loading: false,
-    results: [] as any[],
-    total: 0
+onBeforeUnmount(() => {
+    lifetime.abort()
+    searchRequest?.abort()
 })
 
-async function selectFolder() {
-    try {
-        dirHandle = await (window as any).showDirectoryPicker({ mode: 'readwrite' })
-    } catch {
-        return
-    }
-    dirName.value = dirHandle!.name
-    matches.value = []
-    scanning.value = true
-
-    const entries: [string, FileSystemFileHandle][] = []
-    for await (const [name, handle] of (dirHandle as any).entries()) {
-        if (handle.kind === 'file') {
-            const ext = '.' + name.split('.').pop()!.toLowerCase()
-            if (AUDIO_EXTS.has(ext)) {
-                entries.push([name, handle])
-            }
-        }
-    }
-
-    for (const [name, handle] of entries) {
-        try {
-            const file = await handle.getFile()
-            const metadata = await parseBlob(file)
-            const title = metadata.common.title || name.replace(/\.[^.]+$/, '')
-            const artists = metadata.common.artist || ''
-            const album = metadata.common.album || ''
-
-            const searchKey = artists ? `${title} ${artists}` : title
-            const searchResult = await searchSong(searchKey)
-
-            matches.value.push({
-                fileName: name,
-                localTitle: title,
-                localArtists: artists,
-                localAlbum: album,
-                matchedId: searchResult?.id ?? null,
-                matchedTitle: searchResult?.title ?? '',
-                matchedArtists: searchResult?.artists ?? '',
-                matchedAlbum: searchResult?.album?.name ?? '',
-                selected: !!searchResult,
-                status: 'pending',
-                fileHandle: handle
-            })
-        } catch (e) {
-            console.warn(`Failed to read metadata: ${name}`, e)
-        }
-    }
-    scanning.value = false
+const labels = {
+    ready: '待下载', review: '待确认', unmatched: '无匹配', readError: '读取失败',
+    searchError: '搜索失败', saving: '写入中', done: '已完成', skipped: '已存在',
+    empty: '暂无歌词', failed: '下载失败'
 }
 
-async function searchSong(key: string): Promise<any | null> {
-    try {
-        const res = await axios.post('/api/search/song', { key, offset: 0 })
-        const songs = res.data.songs as any[]
-        return songs.length > 0 ? songs[0] : null
-    } catch {
-        return null
-    }
+function statusLabel(row: MatchRow) {
+    return labels[row.status]
 }
 
-function editMatch(index: number) {
-    const item = matches.value[index]
-    dialog.index = index
-    dialog.key = item.localArtists ? `${item.localTitle} ${item.localArtists}` : item.localTitle
-    dialog.show = true
-    searchCurrent()
+function statusType(row: MatchRow) {
+    if (row.status === 'done') return 'success'
+    if (['failed', 'readError', 'searchError'].includes(row.status)) return 'danger'
+    if (['review', 'unmatched', 'empty'].includes(row.status)) return 'warning'
+    return 'info'
 }
 
-async function searchCurrent() {
-    dialog.loading = true
-    try {
-        const res = await axios.post('/api/search/song', { key: dialog.key, offset: 0 })
-        dialog.results = res.data.songs
-        dialog.total = res.data.count
-    } catch {
-        dialog.results = []
-    }
-    dialog.loading = false
+function selectable(row: MatchRow) {
+    return !busy.value && canDownload(row)
 }
 
-async function searchPage(page: number) {
-    dialog.loading = true
-    try {
-        const res = await axios.post('/api/search/song', { key: dialog.key, offset: (page - 1) * 30 })
-        dialog.results = res.data.songs
-    } catch {
-        dialog.results = []
-    }
-    dialog.loading = false
+function onSelection(rows: MatchRow[]) {
+    selected.value = rows
 }
 
-function chooseMatch(index: number) {
-    const src = dialog.results[index]
-    const dest = matches.value[dialog.index]
-    dest.matchedId = src.id
-    dest.matchedTitle = src.title
-    dest.matchedArtists = typeof src.artists === 'string' ? src.artists : src.artists.map((a: any) => a.name).join(', ')
-    dest.matchedAlbum = src.album?.name || ''
-    dest.selected = true
-    dialog.show = false
-}
-
-function removeMatch(index: number) {
+function removeMatch(row: MatchRow, index: number) {
+    table.value?.toggleRowSelection(row, false)
     matches.value.splice(index, 1)
 }
 
-async function downloadSelected() {
-    const selected = matches.value.filter(m => m.selected && m.matchedId && m.status !== 'done')
-    if (!selected.length) {
-        ElMessage({ message: '请勾选需要下载的歌词', type: 'warning' })
-        return
+function formatArtists(song: SongRef) {
+    return song.artists.map(a => a.name).join(', ')
+}
+
+async function search(key: string, page: number, signal: AbortSignal) {
+    const { data } = await axios.post<{ songs: SongRef[]; count: number }>(
+        '/api/search/song', { key, offset: (page - 1) * 30 }, { signal })
+    return data
+}
+
+async function findMatch(row: MatchRow) {
+    try {
+        const { songs } = await search((row.title + ' ' + row.artist).trim(), 1, signal)
+        Object.assign(row, matchTrack(row, songs))
+    } catch {
+        row.status = 'searchError'
     }
+}
 
-    const options = JSON.parse(localStorage.getItem('settings') ?? 'null') ?? { tlyric: true }
-    downloading.value = true
+async function retrySearch() {
+    scanning.value = true
+    try {
+        await runBatch(matches.value.filter(row => row.status === 'searchError'), findMatch, signal)
+    } finally {
+        scanning.value = false
+    }
+}
 
-    for (const item of selected) {
-        item.status = 'downloading'
-        try {
-            const query = {
-                id: item.matchedId,
-                title: item.matchedTitle,
-                artists: item.matchedArtists,
-                album: item.matchedAlbum
-            }
-            const dlRes = await axios.post('/api/download/lyric', {
-                query,
-                options: { tlyric: options.tlyric, use_origin_name: false }
-            })
-            const filename = dlRes.data.filename
-
-            const fileRes = await axios({
-                method: 'post',
-                responseType: 'blob',
-                data: { filename },
-                url: '/api/file'
-            })
-
-            const lrcName = item.fileName.replace(/\.[^.]+$/, '.lrc')
-            const fileHandle = await dirHandle!.getFileHandle(lrcName, { create: true })
-            const writable = await fileHandle.createWritable()
-            await writable.write(fileRes.data)
-            await writable.close()
-
-            item.status = 'done'
-        } catch (e) {
-            console.error(`Download failed: ${item.fileName}`, e)
-            item.status = 'error'
+async function selectFolder() {
+    if (busy.value) return
+    scanning.value = true
+    try {
+        const picked = await pickDirectory()
+        if (!picked || signal.aborted) return
+        directory = picked
+        dirName.value = picked.name
+        matches.value = []
+        selected.value = []
+        total.value = 0
+        const audio: FileSystemFileHandle[] = []
+        const existing = new Set<string>()
+        for await (const file of picked.values()) {
+            if (signal.aborted) return
+            if (file.kind !== 'file') continue
+            if (/\.lrc$/i.test(file.name)) existing.add(file.name.normalize().toLowerCase())
+            if (/\.(mp3|flac|wav|aac|ogg|m4a|wma|opus)$/i.test(file.name)) audio.push(file as FileSystemFileHandle)
         }
+        total.value = audio.length
+        if (!audio.length) ElMessage.info('当前目录没有支持的音频文件')
+        await runBatch(audio, async file => {
+            const row: MatchRow = {
+                fileName: file.name, title: file.name.replace(/\.[^.]+$/, ''), artist: '', album: '', status: 'skipped'
+            }
+            if (!existing.has(lyricFileName(file.name).normalize().toLowerCase())) {
+                try {
+                    const { common } = await parseBlob(await file.getFile(), { skipCovers: true })
+                    if (signal.aborted) return
+                    row.title = common.title || row.title
+                    row.album = common.album || ''
+                    row.artist = common.artist || ''
+                    await findMatch(row)
+                } catch {
+                    row.status = 'readError'
+                }
+            }
+            matches.value.push(row)
+        }, signal)
+    } catch (error) {
+        if (!isCancelled(error)) ElMessage.error('读取文件夹失败，请检查权限')
+    } finally {
+        scanning.value = false
     }
+}
 
-    downloading.value = false
-    ElMessage({ message: '下载完成', type: 'success' })
+const dialog = reactive({
+    show: false, key: '', loading: false, results: [] as SongRef[], total: 0, page: 1,
+    target: undefined as MatchRow | undefined
+})
+
+function editMatch(row: MatchRow) {
+    dialog.target = row
+    dialog.key = (row.title + ' ' + row.artist).trim()
+    dialog.show = true
+    searchPage(1)
+}
+
+async function searchPage(page: number) {
+    if (!dialog.key.trim()) return
+    searchRequest?.abort()
+    searchRequest = new AbortController()
+    const { signal } = searchRequest
+    dialog.loading = true
+    dialog.results = []
+    dialog.page = page
+    try {
+        const result = await search(dialog.key.trim(), page, signal)
+        if (signal.aborted) return
+        dialog.results = result.songs
+        dialog.total = result.count
+    } catch {
+        if (!signal.aborted) {
+            dialog.total = 0
+            ElMessage.error('搜索失败，请重试')
+        }
+    } finally {
+        if (!signal.aborted) dialog.loading = false
+    }
+}
+
+function chooseMatch(song: SongRef) {
+    const row = dialog.target
+    if (!row) return
+    table.value?.toggleRowSelection(row, false)
+    row.candidate = song
+    row.status = 'ready'
+    dialog.show = false
+}
+
+async function downloadSelected() {
+    if (busy.value || !directory || !eligible.value.length) return
+    downloading.value = true
+    try {
+        const { done, skipped, failed } = await writeSelected(eligible.value, directory, store.settings.tlyric, signal)
+        if (signal.aborted) return
+        for (const row of [...selected.value]) {
+            if (!canDownload(row)) table.value?.toggleRowSelection(row, false)
+        }
+        ElMessage({
+            message: '写入 ' + done + '，跳过 ' + skipped + '，失败 ' + failed,
+            type: failed ? 'error' : skipped ? 'warning' : 'success'
+        })
+    } finally {
+        downloading.value = false
+    }
 }
 </script>
 
@@ -290,12 +284,12 @@ async function downloadSelected() {
 .header {
     display: flex;
     align-items: center;
+    gap: 12px;
 }
 
-.footer {
-    display: flex;
-    align-items: center;
-    justify-content: center;
+.hint {
+    font-size: 12px;
+    color: var(--text-color-secondary);
 }
 
 .unsupported {
@@ -303,9 +297,5 @@ async function downloadSelected() {
     align-items: center;
     justify-content: center;
     height: 100%;
-}
-
-.search-dialog {
-    background-color: var(--bg-color);
 }
 </style>
