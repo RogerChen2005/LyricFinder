@@ -55,7 +55,7 @@ async function run(action: 'refresh' | 'logout') {
 </script>
 
 <style scoped>
-.account { max-width: 760px; padding: 16px clamp(16px, 3vw, 36px); color: var(--text-color); }
+.account { max-width: 760px; padding: 16px clamp(16px, 3vw, 36px) var(--scroll-tail); color: var(--text-color); }
 h1 { font-size: 24px; }
 h2 { font-size: 17px; margin: 0; }
 article { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; background: var(--surface); border: 1px solid var(--bd-color); border-radius: var(--radius-lg); padding: 24px; margin-top: 22px; }

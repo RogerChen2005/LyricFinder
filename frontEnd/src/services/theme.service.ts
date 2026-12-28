@@ -1,18 +1,18 @@
-export function syncSystemTheme(): void {
-  const htmlNode = document.documentElement;
+import { watch } from 'vue'
+import { useAppStore } from '@/stores'
 
-  const updateTheme = () => {
-    const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-    if (prefersDark) {
-      htmlNode.classList.add("dark");
-    } else {
-      htmlNode.classList.remove("dark");
-    }
-  };
+export function setupTheme() {
+  const store = useAppStore()
+  const root = document.documentElement
+  const system = window.matchMedia('(prefers-color-scheme: dark)')
 
-  updateTheme();
-  const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
-  mediaQuery.addEventListener("change", updateTheme);
+  function apply() {
+    const color = store.settings.background
+    root.classList.toggle('dark', color !== 'system' || system.matches)
+    if (color === 'system') root.style.removeProperty('--tint')
+    else root.style.setProperty('--tint', color)
+  }
+
+  watch(() => store.settings.background, apply, { immediate: true })
+  system.addEventListener('change', apply)
 }
-
-export const useDarkMode = syncSystemTheme;

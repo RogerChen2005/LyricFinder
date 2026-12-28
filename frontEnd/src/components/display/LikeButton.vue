@@ -2,11 +2,8 @@
   <button class="heart" type="button" :aria-label="heartLabel(id)" :title="heartLabel(id)"
     :aria-pressed="likes.ids.has(id)" :disabled="likes.state === 'loading' || likes.pending.has(id)"
     @dblclick.stop @click.stop="toggleLike(id)">
-    <span v-if="likes.state === 'error'" aria-hidden="true">↻</span>
-    <svg v-else viewBox="0 0 24 24" aria-hidden="true" width="18" height="18">
-      <path d="M12 21C7 17 2 13 2 8a5.5 5.5 0 0 1 10-3 5.5 5.5 0 0 1 10 3c0 5-5 9-10 13Z"
-        stroke="currentColor" stroke-width="1.8" :fill="likes.ids.has(id) ? 'currentColor' : 'none'" />
-    </svg>
+    <app-icon v-if="likes.state === 'error'" name="refresh" size="18px" />
+    <app-icon v-else name="heart" size="18px" :fill="likes.ids.has(id) ? 'currentColor' : 'none'" />
   </button>
 </template>
 

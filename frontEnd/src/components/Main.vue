@@ -1,5 +1,5 @@
 <template>
-  <div id="shell">
+  <div id="shell" :inert="fullscreen">
     <aside id="sidebar" class="glass">
       <div id="logo">
         <img :src="icon" alt="" />
@@ -8,25 +8,22 @@
       <nav id="nav">
         <router-link v-for="item in navItems" :key="item.path" :to="item.path"
           :class="{ active: currentPath === item.path }" :title="item.label" :aria-label="item.label">
-          <box-icon :name="item.icon" :type="item.type || 'regular'" :color="currentPath === item.path ? 'var(--accent)' : 'var(--text-color-secondary)'" />
+          <app-icon :name="item.icon" :color="currentPath === item.path ? 'var(--accent)' : 'var(--text-color-secondary)'" />
           <span>{{ item.label }}</span>
           <el-badge v-if="item.badge" :value="store.queue?.length" :hidden="store.queue?.length === 0" />
         </router-link>
       </nav>
     </aside>
-    <div id="content-area" :class="{ docked: playerVisible }">
+    <div id="content-area">
       <header id="search-header">
         <div id="search-box" class="glass">
-          <box-icon name="search" color="var(--text-color-tertiary)" size="18px" />
+          <app-icon name="search" color="var(--text-color-tertiary)" size="18px" />
           <input ref="searchBox" v-model="search_text" @keydown.enter="search" aria-label="搜索"
             type="search" maxlength="200" :placeholder="compact ? '搜索音乐' : '搜索歌曲、歌手、专辑、歌单，或粘贴网易云链接…'" />
           <kbd v-if="!search_text">/</kbd>
         </div>
-        <button id="show_button" class="glass" aria-label="展开播放器" v-if="!playerVisible" @click="playerVisible = true">
-          <box-icon color="var(--accent)" type="solid" name="music" size="sm" />
-        </button>
         <router-link class="account-link glass" :to="session.loggedIn ? '/user' : '/login'">
-          <box-icon v-if="!session.loggedIn" size="19px" name="user" />
+          <app-icon v-if="!session.loggedIn" size="19px" name="user" />
           <el-avatar v-if="session.profile" :size="30" :src="session.profile.avatarUrl" />
           <span>{{ session.profile?.nickname || '扫码登录' }}</span>
         </router-link>
@@ -36,7 +33,7 @@
       </main>
     </div>
   </div>
-  <MusicPlayer v-model:visible="playerVisible" />
+  <MusicPlayer v-model:fullscreen="fullscreen" />
   <ChangelogDialog />
 </template>
 
@@ -52,17 +49,17 @@ import ChangelogDialog from './ChangelogDialog.vue'
 import icon from '@/assets/icon.png'
 
 const navItems = [
-  { path: '/', icon: 'home', label: '发现', type: '' },
-  { path: '/list', icon: 'list-ul', label: '歌单', type: '' },
-  { path: '/download', icon: 'download', label: '下载', type: '', badge: true },
-  { path: '/tools', icon: 'wrench', label: '工具', type: '' },
-  { path: '/user', icon: 'user', label: '账户', type: '' },
-  { path: '/about', icon: 'info-circle', label: '关于', type: '' },
+  { path: '/', icon: 'home', label: '发现' },
+  { path: '/list', icon: 'list-ul', label: '歌单' },
+  { path: '/download', icon: 'download', label: '下载', badge: true },
+  { path: '/tools', icon: 'wrench', label: '工具' },
+  { path: '/user', icon: 'user', label: '账户' },
+  { path: '/about', icon: 'info-circle', label: '关于' },
 ]
 
 const compact = useMediaQuery('(max-width: 620px)')
+const fullscreen = ref(false)
 const store = useAppStore()
-const playerVisible = ref(false)
 const router = useRouter()
 
 const route = useRoute()
@@ -77,7 +74,7 @@ const searchBox = ref<HTMLInputElement>()
 function focusSearch(event: KeyboardEvent) {
   if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return
   if (event.target instanceof HTMLElement && event.target.closest('input, textarea, [contenteditable=true], [role=dialog]')) return
-  if (document.querySelector('[role=dialog][aria-modal=true]')) return
+  if (fullscreen.value || document.querySelector('dialog[open], [role=dialog][aria-modal=true]')) return
   event.preventDefault()
   searchBox.value?.focus()
 }
@@ -140,8 +137,7 @@ function search(event: KeyboardEvent) {
 <style scoped>
 #shell {
   display: flex;
-  gap: var(--shell-gap);
-  padding: var(--shell-gap);
+  padding: var(--shell-gap) 0 0 var(--shell-gap);
   width: 100%;
   height: 100%;
   box-sizing: border-box;
@@ -152,6 +148,7 @@ function search(event: KeyboardEvent) {
   flex-direction: column;
   flex: 0 0 var(--sidebar-width);
   box-sizing: border-box;
+  margin-bottom: var(--shell-gap);
   border-radius: var(--radius-xl);
   padding: 22px 14px 16px;
   min-height: 0;
@@ -199,8 +196,8 @@ function search(event: KeyboardEvent) {
   box-shadow: inset 0 1px var(--glass-shine), var(--shadow-sm);
 }
 #nav a .el-badge { margin-left: auto; }
-#content-area { flex: 1; display: flex; flex-direction: column; gap: var(--shell-gap); min-width: 0; }
-#search-header { display: flex; align-items: center; gap: 12px; }
+#content-area { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+#search-header { display: flex; align-items: center; gap: 12px; padding-inline: var(--inset); }
 #search-box {
   display: flex;
   align-items: center;
@@ -233,26 +230,10 @@ kbd { border: 1px solid var(--bd-color-strong); padding: 2px 6px; font-size: 12p
   flex: 1;
   min-height: 0;
   overflow: auto;
-  background: var(--pane);
-  border: 1px solid var(--glass-rim);
-  border-radius: var(--radius-xl);
-  box-shadow: inset 0 1px var(--glass-shine), var(--glass-depth);
+  scroll-padding-bottom: var(--scroll-tail);
 }
-#show_button {
-  width: 46px;
-  height: 46px;
-  flex: none;
-  border-radius: 50%;
-  margin-left: auto;
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  transition: transform var(--transition-fast);
-}
-#show_button:hover { transform: scale(1.06); }
-.docked { padding-bottom: 103px; }
-.docked .account-link { margin-left: auto; }
 .account-link {
+  margin-left: auto;
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -274,11 +255,21 @@ kbd { border: 1px solid var(--bd-color-strong); padding: 2px 6px; font-size: 12p
   #nav a .el-badge { position: absolute; right: 0; top: 0; }
 }
 @media (max-width: 620px) {
-  #shell { padding-top: max(8px, env(safe-area-inset-top)); padding-bottom: calc(78px + env(safe-area-inset-bottom)); }
+  #shell { padding: max(10px, env(safe-area-inset-top)) 0 0; }
+  #shell::after {
+    content: '';
+    position: fixed;
+    pointer-events: none;
+    inset: auto 0 0;
+    height: var(--scroll-tail);
+    z-index: 290;
+    background: linear-gradient(transparent, var(--bg-color) 96%);
+  }
   #sidebar {
     z-index: 300;
     position: fixed;
     inset: auto var(--shell-gap) calc(8px + env(safe-area-inset-bottom));
+    margin: 0;
     padding: 5px;
     border-radius: 26px;
   }
@@ -293,8 +284,6 @@ kbd { border: 1px solid var(--bd-color-strong); padding: 2px 6px; font-size: 12p
   }
   #nav a span { display: block; }
   #logo { display: none; }
-  #main { border-radius: 20px; }
-  .docked { padding-bottom: 79px; }
   #search-header { gap: 8px; }
   #search-box { padding-inline: 12px; }
   #search-box input { font-size: 16px; }

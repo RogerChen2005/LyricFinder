@@ -1,13 +1,13 @@
 <template>
     <el-container class="container">
-        <el-main v-loading="loading" style="padding: 24px var(--inset); overflow: auto;">
+        <el-main v-loading="loading" style="padding: 24px var(--inset) var(--scroll-tail); overflow: auto;">
             <div class="detail-header">
                 <img v-if="detail.pic" alt="" class="detail-cover artist-cover" :src="detail.pic" />
                 <div class="detail-meta">
                     <div class="detail-type">歌手</div>
                     <div class="detail-name">{{ detail.name }}</div>
                     <el-button @click="listen_all" type="primary" style="margin-top: 16px;">
-                        <box-icon name='add-to-queue' color="#fff" style="margin-right: 6px;"></box-icon>播放热门歌曲
+                        <app-icon name='add-to-queue' color="#fff" style="margin-right: 6px;"></app-icon>播放热门歌曲
                     </el-button>
                 </div>
             </div>

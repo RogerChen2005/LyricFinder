@@ -101,7 +101,7 @@ watch([kind, keyword, page, refresh], async ([tab, key, current], _, cleanup) =>
 </script>
 
 <style scoped>
-.results { height: 100%; overflow: auto; padding: 24px clamp(16px, 3vw, 36px) 90px; box-sizing: border-box; }
+.results { height: 100%; overflow: auto; padding: 24px clamp(16px, 3vw, 36px) var(--scroll-tail); box-sizing: border-box; }
 h1 { margin: 0 0 20px; font-size: 22px; overflow-wrap: anywhere; }
 h2 { font-size: 18px; margin: 0; }
 nav, header { display: flex; align-items: center; gap: 20px; }

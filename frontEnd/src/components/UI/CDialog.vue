@@ -4,7 +4,7 @@
             <div id="content">
                 <slot name="content"></slot>
             </div>
-            <button id="close" type="button" aria-label="关闭" @click="handleClose"><box-icon color="var(--text-color-secondary)" size="20px" name="x"></box-icon></button>
+            <button id="close" type="button" aria-label="关闭" @click="handleClose"><app-icon color="var(--text-color-secondary)" size="20px" name="x"></app-icon></button>
         </div>
     </div>
 </template>

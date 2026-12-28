@@ -5,7 +5,7 @@
       <div v-for="row in list" :key="row.id" class="track">
         <button class="play" :aria-label="'播放 ' + row.title" @click="player.listen(row)">
           <img v-if="row.album.cover" :src="row.album.cover" alt="" loading="lazy" />
-          <box-icon v-else name="play" />
+          <app-icon v-else name="play" />
         </button>
         <div class="info">
           <button class="hide_text" @click="player.listen(row)">{{ row.title }}</button>
@@ -21,7 +21,7 @@
         </div>
         <LikeButton v-if="session.loggedIn" :id="row.id" />
         <button class="more" :aria-label="'更多操作 ' + row.title" @click="openMenu(row, $event)">
-          <box-icon name="dots-horizontal-rounded" />
+          <app-icon name="dots-horizontal-rounded" />
         </button>
       </div>
     </template>
@@ -49,9 +49,9 @@
       <el-table-column fixed="right" label="操作" :width="editable ? 206 : 154">
         <template #default="{ row }">
           <div class="actions" @dblclick.stop>
-            <el-button link type="primary" @click="player.listen(row)">播放</el-button>
-            <el-button link type="primary" @click="choose(row)">添加到歌单</el-button>
-            <el-button v-if="editable" link type="danger" @click="emit('remove', row)">移除</el-button>
+            <button aria-label="播放" title="播放" @click="player.listen(row)"><app-icon name="play" size="18px" /></button>
+            <button aria-label="添加到歌单" title="添加到歌单" @click="choose(row)"><app-icon name="list-plus" size="19px" /></button>
+            <button v-if="editable" aria-label="移除" title="移除" @click="emit('remove', row)"><app-icon name="x" size="18px" /></button>
           </div>
         </template>
       </el-table-column>
@@ -62,7 +62,7 @@
     <CRMenu ref="menu" v-model:visible="display">
       <template #content>
         <CRMenuCell v-for="option in options" :key="option.name" @click="run(option.handler)">
-          <template #icon><box-icon size="20px" color="var(--text-color)" :name="option.icon" /></template>
+          <template #icon><app-icon size="20px" color="var(--text-color)" :name="option.icon" /></template>
           {{ option.name }}
         </CRMenuCell>
       </template>
@@ -154,7 +154,19 @@ watch(() => session.profile?.userid, () => {
 a { font-size: 13px; color: var(--text-color-secondary); text-decoration: none; }
 a:hover { color: var(--accent); }
 .actions { display: flex; gap: 8px; align-items: center; }
-.actions .el-button { margin: 0; font-size: 13px; }
+.actions button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  padding: 0;
+  background: transparent;
+  color: var(--text-color-secondary);
+  cursor: pointer;
+}
+.actions button:hover { color: var(--text-color); background: var(--glass-selected); }
 .track { display: flex; align-items: center; padding: 9px 2px 9px 12px; }
 .track + .track { border-top: 1px solid var(--bd-color); }
 .track button { border: 0; padding: 0; cursor: pointer; background: transparent; color: inherit; }

@@ -61,7 +61,7 @@
         </el-main>
         <el-footer height="auto" style="margin-top: 20px; padding: 0;">
             <el-button @click="download" type="primary">
-                <box-icon name="download" color="#fff" style="margin-right: 6px;"></box-icon>
+                <app-icon name="download" color="#fff" style="margin-right: 6px;"></app-icon>
                 开始下载
             </el-button>
         </el-footer>
@@ -106,7 +106,9 @@ function download() {
 .success { color: var(--success); }
 
 #main_content {
-    padding: 24px 28px;
+    display: block;
+    overflow: auto;
+    padding: 24px var(--inset) var(--scroll-tail);
     text-align: left;
     height: 100%;
 }
@@ -151,7 +153,7 @@ function download() {
     min-width: 120px;
 }
 
-#main_content.compact { padding: var(--inset); }
+#main_content.compact { padding: var(--inset) var(--inset) var(--scroll-tail); }
 .compact .el-header { padding: 0; }
 .compact .el-footer .el-button { width: 100%; min-height: 44px; }
 .compact .progress-row .el-progress { flex: 1; min-width: 0; }

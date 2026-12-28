@@ -157,9 +157,19 @@ describe('download queue', () => {
 describe('application downloads', () => {
   it('discards invalid saved settings without losing supported options', () => {
     vi.stubGlobal('localStorage', { getItem: () => '{"mode":2,"level":"invalid","lyric":false,"quality":"hires"}' })
-    expect(loadSettings()).toEqual({ mode: 0, quality: 'hires', level: 'exhigh', lyric: false, tlyric: true })
+    expect(loadSettings()).toEqual({ background: '#797b80', mode: 0, quality: 'hires', level: 'exhigh', lyric: false, tlyric: true })
     vi.stubGlobal('localStorage', { getItem: () => 'invalid' })
     expect(loadSettings().lyric).toBe(true)
+  })
+
+  it('accepts only a hex color or the system preference for the backdrop', () => {
+    for (const background of ['system', '#a4FF10', 'url(example)', null, 12]) {
+      vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ background, lyric: false }) })
+      expect(loadSettings()).toMatchObject({
+        background: background === 'system' || background === '#a4FF10' ? background : '#797b80',
+        lyric: false,
+      })
+    }
   })
 
   it('uses live settings and aborts old file requests before swapping accounts', async () => {
