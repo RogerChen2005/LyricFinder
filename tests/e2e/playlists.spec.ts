@@ -312,6 +312,8 @@ test('seeking is shared between the floating bar and the lyrics view', async ({ 
   const cover = await mockPlayback(page)
   const player = await loadPausedTrack(page)
   const bar = player.getByRole('slider', { name: '播放进度' })
+  // Fractional audio timestamps must not shift the range's step base.
+  await expect(bar).toHaveAttribute('min', '0')
   await expect(bar).toHaveAttribute('max', '10')
   await bar.fill('4')
   await expect(bar).toHaveCSS('--progress', '40%')
