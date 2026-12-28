@@ -14,6 +14,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Test release activation in a temporary service directory
+        run: bash scripts/test-deploy-web.sh
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -49,11 +51,15 @@ jobs:
           name: lyricfinder
           path: artifact/
 
+      - name: Identify the archive from this run
+        id: release
+        run: echo "sha256=$(sha256sum artifact/web.tar.gz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
       - name: Stage files while the current service is running
         uses: burnett01/rsync-deployments@7.0.1
         with:
-          switches: -av
-          path: artifact/
+          switches: -avc
+          path: artifact/web.tar.gz
           remote_path: ${{ secrets.DEPLOY_PATH }}/.incoming/
           remote_host: ${{ secrets.SSH_HOST }}
           remote_user: ${{ secrets.SSH_USER }}
@@ -63,12 +69,12 @@ jobs:
       - name: Activate release and check health
         uses: appleboy/ssh-action@v1.2.5
         env:
-          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          WEB_SHA256: ${{ steps.release.outputs.sha256 }}
           HEALTH_PORT: ${{ vars.HEALTH_PORT || 3030 }}
         with:
           host: ${{ secrets.SSH_HOST }}
           username: ${{ secrets.SSH_USER }}
           key: ${{ secrets.SSH_KEY }}
           port: ${{ secrets.SSH_PORT || 22 }}
-          envs: DEPLOY_PATH,HEALTH_PORT
-          script: cd -- "${DEPLOY_PATH:?}" && bash .incoming/deploy-web.sh
+          envs: WEB_SHA256,HEALTH_PORT
+          script_path: ${{ github.workspace }}/artifact/deploy-web.sh

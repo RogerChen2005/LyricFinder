@@ -1,9 +1,25 @@
 #!/usr/bin/env bash
-# Run from the systemd service directory. Only replace files owned by this release.
+# Sent directly by the SSH action. Only replace files owned by this release.
 set -euo pipefail
+
+# The upload destination can use shell shorthand. Ask systemd for the actual
+# service directory instead of interpreting the upload path a second time.
+workdir=$(systemctl show --property=WorkingDirectory --value lyricfinder.service)
+if [[ "$workdir" != /* || "$workdir" == / ]] || ! cd -- "$workdir"; then
+  echo "Invalid or inaccessible WorkingDirectory for lyricfinder.service" >&2
+  exit 1
+fi
+
+archive=.incoming/web.tar.gz
+if [[ ! -f "$archive" || ! ${WEB_SHA256:-} =~ ^[0-9a-f]{64}$ ]] ||
+   ! printf '%s  %s\n' "$WEB_SHA256" "$archive" | sha256sum --check --status; then
+  echo "Missing or mismatched release archive. Check DEPLOY_PATH against the service WorkingDirectory." >&2
+  exit 1
+fi
+
 release=$(mktemp -d .incoming/release.XXXXXXXX)
 previous=$(mktemp -d .incoming/previous.XXXXXXXX)
-tar -xzf .incoming/web.tar.gz -C "$release"
+tar -xzf "$archive" -C "$release"
 files=(src static node_modules package.json License.txt)
 for file in "${files[@]}"; do
   test -e "$release/$file"
