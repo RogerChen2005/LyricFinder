@@ -1,2 +1,3 @@
 # Preserve upstream CRLF context and the pnpm patch hash on every platform.
 patches/*.patch -text whitespace=cr-at-eol
+scripts/*.sh text eol=lf

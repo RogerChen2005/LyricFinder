@@ -21,7 +21,9 @@ Web 客户端通过同源 HTTP 调用 Fastify。Vue Router 使用 hash 路由，
 
 GitHub Actions 在 PR 和 main 推送时验证，只有 main 推送在验证通过后进入部署。工作流需要 SSH_HOST、SSH_USER、SSH_KEY、DEPLOY_PATH 等仓库密钥，可选 SSH_PORT 和仓库变量 HEALTH_PORT。服务器需有 Node.js 24、rsync、tar、curl 及名为 lyricfinder 的 systemd 服务。部署用户需有写入目标目录及非交互重启该服务的权限。
 
-工作流先上传到部署目录下的 .incoming，再替换 src、static、node_modules、package.json 和 License.txt。启动入口保留 src/index.js。重启后检查本机 /api/health，失败时尝试还原原文件并重启。进程重启会丢失当前登录态。健康接口只验证本地应用启动，不能验证上游登录和媒体权限。
+将 `DEPLOY_PATH` 设为 `systemctl show --property=WorkingDirectory --value lyricfinder.service` 返回的绝对路径。部署用户的远程 Shell 需使用 Bash。工作流用 rsync 将压缩包上传到该目录下的 `.incoming`，再由 SSH 从本次构建产物执行部署脚本。脚本从 systemd 读取实际工作目录，核对压缩包的 SHA-256。目录不可用、文件缺失或校验失败时，保留原服务运行。
+
+校验通过后，脚本替换 src、static、node_modules、package.json 和 License.txt。启动入口保留 src/index.js。重启后检查本机 /api/health 返回的 JSON，失败时尝试还原原文件并重启。进程重启会丢失当前登录态。健康接口只验证本地应用启动，不能验证上游登录和媒体权限。运行 `bash scripts/test-deploy-web.sh` 可在临时目录模拟部署和回滚，无需连接服务器。
 
 ## 桌面端选型（讨论稿）
 
