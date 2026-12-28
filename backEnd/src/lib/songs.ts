@@ -11,7 +11,7 @@ export interface UpstreamSong {
   album?: Album
 }
 
-// Search uses artists/album while the song and album APIs return ar/al.
+// Cloud search and song details use ar/al. Other feeds can use artists/album.
 export function normalizeSong(row: UpstreamSong): SongRef {
   const album = row.al ?? row.album
   return {
