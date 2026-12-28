@@ -9,9 +9,9 @@ overrides:
   get-uri>basic-ftp: 5.3.1
 
 patchedDependencies:
-  '@neteasecloudmusicapienhanced/api@4.42.0':
+  '@mf-creations/neteasecloudmusicapi@4.42.1':
     hash: 80644d0024874ae858073116533982f749516f953ad6582554ccced8a1dbec34
-    path: patches/@neteasecloudmusicapienhanced__api@4.42.0.patch
+    path: patches/@mf-creations__neteasecloudmusicapi@4.42.1.patch
 
 importers:
 
@@ -32,9 +32,9 @@ importers:
       '@fastify/type-provider-typebox':
         specifier: ^5.0.0
         version: 5.2.0(@sinclair/typebox@0.34.52)
-      '@neteasecloudmusicapienhanced/api':
-        specifier: 4.42.0
-        version: 4.42.0(patch_hash=80644d0024874ae858073116533982f749516f953ad6582554ccced8a1dbec34)
+      '@mf-creations/neteasecloudmusicapi':
+        specifier: 4.42.1
+        version: 4.42.1(patch_hash=80644d0024874ae858073116533982f749516f953ad6582554ccced8a1dbec34)
       '@sinclair/typebox':
         specifier: ^0.34.0
         version: 0.34.52
@@ -552,17 +552,16 @@ packages:
     resolution: {integrity: sha512-9I2Zn6+NJLfaGoz9jN3lpwDgAYvfGeNYdbAIjJOqzs4Tpc+VU3Jqq4IofSUBKajiDS8k9fZIg18/z13mpk1bsA==}
     engines: {node: '>=8'}
 
+  '@mf-creations/neteasecloudmusicapi@4.42.1':
+    resolution: {integrity: sha512-4tVB29X0c3DXE3zd0RlnHNZJAm7Uo2kdMVMuDrSIoaYysjriGZUjGZTubC7FbwP29xkAz8UacpLpsrM8aqPfkw==}
+    engines: {node: '>=22'}
+    hasBin: true
+
   '@napi-rs/wasm-runtime@1.1.4':
     resolution: {integrity: sha512-3NQNNgA1YSlJb/kMH1ildASP9HW7/7kYnRI2szWJaofaS1hWmbGI4H+d3+22aGzXXN9IJ+n+GiFVcGipJP18ow==}
     peerDependencies:
       '@emnapi/core': ^1.7.1
       '@emnapi/runtime': ^1.7.1
-
-  '@neteasecloudmusicapienhanced/api@4.42.0':
-    resolution: {integrity: sha512-ph2XiHgqvzCF0R00Umq63eOF6esvOtK8dL5WadKUTimHgq3Cy61lDv8V5KvzCRfs5Hih5JacgK+aFsT+H4BA7g==}
-    engines: {node: '>=22'}
-    deprecated: Package no longer supported. Contact Support at https://www.npmjs.com/support for more info.
-    hasBin: true
 
   '@neteasecloudmusicapienhanced/unblockmusic-utils@0.4.6':
     resolution: {integrity: sha512-8EFItYlyMEURAW8wQfEX2lOhNddgtMSpyoq6LgqmuEQzXMRcbqewer4QmVNyl+rBuaGABptNV/pWpLAY/Wk8Gw==}
@@ -1161,10 +1160,6 @@ packages:
   content-type@1.0.5:
     resolution: {integrity: sha512-nTjqfcBFEipKdXCv4YDQWCfmcLZKm81ldF0pAopTvyrFGVbcR6P/VAAd5G7N+0tTr8QqiU0tFadD6FK4NtJwOA==}
     engines: {node: '>= 0.6'}
-
-  content-type@2.0.0:
-    resolution: {integrity: sha512-j/O/d7GcZCyNl7/hwZAb606rzqkyvaDctLmckbxLzHvFBzTJHuGEdodATcP3yIRoDrLHkIATJuvzbFlp/ki2cQ==}
-    engines: {node: '>=18'}
 
   content-type@2.1.0:
     resolution: {integrity: sha512-mj7UPXE0jaqaOsukNZRUEfEi2AcL7C/vwmwcHV0O97eO1E1pxBZuyjlZrx5seTaNBg1U6+o35wpa35Qfcc+7ag==}
@@ -2098,10 +2093,6 @@ packages:
   process-warning@5.0.0:
     resolution: {integrity: sha512-a39t9ApHNx2L4+HBnQKqxxHNs1r7KF+Intd8Q/g1bUh6q0WIp9voPXJ/x0j+ZL45KF1pJd9+q2jLIRMfvEshkA==}
 
-  proxy-addr@2.0.7:
-    resolution: {integrity: sha512-llQsMLSUDUPT44jdrU/O37qlnifitDP+ZwrmmZcoSKyLKvtZxpyV0n2/bD/N4tBAAZ/gJEdZU7KMraoK1+XYAg==}
-    engines: {node: '>= 0.10'}
-
   proxy-addr@2.0.8:
     resolution: {integrity: sha512-5nnx0yGyVUcY6t9RnWcARWtwT9F1D8O9rt08htPvnd49W1IgZtmLkhu9WfMzQj1cFxjHIO6connUNVW5k7AVyQ==}
     engines: {node: '>= 0.10'}
@@ -2286,10 +2277,6 @@ packages:
 
   side-channel-weakmap@1.0.2:
     resolution: {integrity: sha512-WPS/HvHQTYnHisLo9McqBHOJk2FkHO/tlpvldyrnem4aeQp4hai3gythswg6p01oSoTl58rcpiFAjF2br2Ak2A==}
-    engines: {node: '>= 0.4'}
-
-  side-channel@1.1.0:
-    resolution: {integrity: sha512-ZX99e6tRweoUXqR+VBrslhda51Nh5MTQwou5tnUDgbtyM0dBgmhEDtWGP/xbKn6hqfPRHujUNwz5fy/wbbhnpw==}
     engines: {node: '>= 0.4'}
 
   side-channel@1.1.1:
@@ -3068,14 +3055,7 @@ snapshots:
 
   '@lukeed/ms@2.0.2': {}
 
-  '@napi-rs/wasm-runtime@1.1.4(@emnapi/core@1.10.0)(@emnapi/runtime@1.10.0)':
-    dependencies:
-      '@emnapi/core': 1.10.0
-      '@emnapi/runtime': 1.10.0
-      '@tybys/wasm-util': 0.10.2
-    optional: true
-
-  '@neteasecloudmusicapienhanced/api@4.42.0(patch_hash=80644d0024874ae858073116533982f749516f953ad6582554ccced8a1dbec34)':
+  '@mf-creations/neteasecloudmusicapi@4.42.1(patch_hash=80644d0024874ae858073116533982f749516f953ad6582554ccced8a1dbec34)':
     dependencies:
       '@neteasecloudmusicapienhanced/unblockmusic-utils': 0.4.6
       axios: 1.23.0
@@ -3100,6 +3080,13 @@ snapshots:
       - debug
       - supports-color
       - utf-8-validate
+
+  '@napi-rs/wasm-runtime@1.1.4(@emnapi/core@1.10.0)(@emnapi/runtime@1.10.0)':
+    dependencies:
+      '@emnapi/core': 1.10.0
+      '@emnapi/runtime': 1.10.0
+      '@tybys/wasm-util': 0.10.2
+    optional: true
 
   '@neteasecloudmusicapienhanced/unblockmusic-utils@0.4.6':
     dependencies:
@@ -3665,8 +3652,6 @@ snapshots:
 
   content-type@1.0.5: {}
 
-  content-type@2.0.0: {}
-
   content-type@2.1.0: {}
 
   convert-source-map@2.0.0: {}
@@ -3934,7 +3919,7 @@ snapshots:
       on-finished: 2.4.1
       parseurl: 1.3.3
       path-to-regexp: 0.1.13
-      proxy-addr: 2.0.7
+      proxy-addr: 2.0.8
       qs: 6.15.2
       range-parser: 1.2.1
       safe-buffer: 5.2.1
@@ -3953,7 +3938,7 @@ snapshots:
       accepts: 2.0.0
       body-parser: 2.4.0
       content-disposition: 2.0.1
-      content-type: 2.0.0
+      content-type: 2.1.0
       cookie: 0.7.1
       cookie-signature: 1.2.2
       debug: 4.4.3
@@ -4129,7 +4114,7 @@ snapshots:
       get-proto: 1.0.1
       gopd: 1.2.0
       has-symbols: 1.1.0
-      hasown: 2.0.3
+      hasown: 2.0.4
       math-intrinsics: 1.1.0
 
   get-proto@1.0.1:
@@ -4260,7 +4245,7 @@ snapshots:
       cssstyle: 4.6.0
       data-urls: 5.0.0
       decimal.js: 10.6.0
-      form-data: 4.0.5
+      form-data: 4.0.7
       html-encoding-sniffer: 4.0.0
       http-proxy-agent: 7.0.2
       https-proxy-agent: 7.0.6
@@ -4667,11 +4652,6 @@ snapshots:
 
   process-warning@5.0.0: {}
 
-  proxy-addr@2.0.7:
-    dependencies:
-      forwarded: 0.2.0
-      ipaddr.js: 1.9.1
-
   proxy-addr@2.0.8:
     dependencies:
       forwarded: 0.2.0
@@ -4698,7 +4678,7 @@ snapshots:
 
   qs@6.15.2:
     dependencies:
-      side-channel: 1.1.0
+      side-channel: 1.1.1
 
   qs@6.17.2:
     dependencies:
@@ -4923,14 +4903,6 @@ snapshots:
       object-inspect: 1.13.4
       side-channel-map: 1.0.1
 
-  side-channel@1.1.0:
-    dependencies:
-      es-errors: 1.3.0
-      object-inspect: 1.13.4
-      side-channel-list: 1.0.1
-      side-channel-map: 1.0.1
-      side-channel-weakmap: 1.0.2
-
   side-channel@1.1.1:
     dependencies:
       es-errors: 1.3.0
@@ -5086,7 +5058,7 @@ snapshots:
 
   type-is@2.1.0:
     dependencies:
-      content-type: 2.0.0
+      content-type: 2.1.0
       media-typer: 1.1.0
       mime-types: 3.0.2
 

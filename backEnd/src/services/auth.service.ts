@@ -1,4 +1,4 @@
-import { login_qr_key, login_qr_create, login_qr_check, user_account } from '@neteasecloudmusicapienhanced/api'
+import { login_qr_key, login_qr_create, login_qr_check, user_account } from '../lib/netease'
 import type { UserInfo } from '../types'
 import { checked } from '../lib/personal'
 import { ApiError } from '../session'

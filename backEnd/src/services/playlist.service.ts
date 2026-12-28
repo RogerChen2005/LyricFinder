@@ -1,7 +1,7 @@
 import {
   playlist_create, playlist_delete, playlist_detail, playlist_name_update, playlist_subscribe,
   playlist_track_all, playlist_tracks, user_playlist,
-} from '@neteasecloudmusicapienhanced/api'
+} from '../lib/netease'
 import { Type, type Static } from '@sinclair/typebox'
 import { Value } from '@sinclair/typebox/value'
 import { normalizeSong } from '../lib/songs'

@@ -80,9 +80,9 @@ Linux 默认将程序部署到 `/opt/lyricfinder`，配置及凭证放在 `/etc/
 
 ## 致谢
 
-感谢 [NeteaseCloudMusicApiEnhanced/api-enhanced](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced) 的维护者与贡献者。LyricFinder 通过其 [Node.js SDK](https://www.npmjs.com/package/@neteasecloudmusicapienhanced/api) 接入扫码登录、搜索、歌单与歌词等功能。感谢原项目 [Binaryify/NeteaseCloudMusicApi](https://github.com/Binaryify/NeteaseCloudMusicApi) 的作者及社区贡献者。
+LyricFinder 使用 [MFC-Creations/NeteaseCloudMusicApi](https://github.com/MFC-Creations/NeteaseCloudMusicApi) 的 [Node.js SDK](https://www.npmjs.com/package/@mf-creations/neteasecloudmusicapi) 接入扫码登录、搜索、歌单与歌词等功能。感谢该项目及其上游 [NeteaseCloudMusicApiEnhanced/api-enhanced](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced)、[Binaryify/NeteaseCloudMusicApi](https://github.com/Binaryify/NeteaseCloudMusicApi) 的作者和贡献者。
 
-当前锁定 SDK 4.42.0。上游已停止维护，npm 已标记弃用。后续更换依赖时请复核登录、会话隔离和生产包检查。
+后端通过 [netease.ts](backEnd/src/lib/netease.ts) 引入 SDK。升级时请复核 [pnpm 补丁](patches) 对 Cookie 隔离、请求超时、错误日志和扫码轮询异常的处理，并运行 `pnpm package:web` 和 `pnpm check:web` 验证生产包。
 
 ## 许可
 

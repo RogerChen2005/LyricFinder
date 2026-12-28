@@ -9,4 +9,4 @@ allowBuilds:
   esbuild: true
   vue-demi: true
 patchedDependencies:
-  '@neteasecloudmusicapienhanced/api@4.42.0': patches/@neteasecloudmusicapienhanced__api@4.42.0.patch
+  '@mf-creations/neteasecloudmusicapi@4.42.1': patches/@mf-creations__neteasecloudmusicapi@4.42.1.patch

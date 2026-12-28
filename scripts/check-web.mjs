@@ -7,13 +7,16 @@ for (const name of ['.cookie', '.env', 'cookies', 'node_modules/vitest', 'node_m
   assert(!existsSync(`build/${name}`), `Unexpected file in the production package: ${name}`)
 }
 fromBuild.resolve('./src/index.js')
-const sdk = fromBuild.resolve('@neteasecloudmusicapienhanced/api/util/request.js')
-const requestSource = readFileSync(sdk, 'utf8')
+const netease = fromBuild('./src/lib/netease.js')
+for (const [name, fn] of Object.entries(netease)) {
+  assert.equal(typeof fn, 'function', `Missing NetEase SDK export: ${name}`)
+}
+const sdk = '@mf-creations/neteasecloudmusicapi'
+const requestSource = readFileSync(fromBuild.resolve(`${sdk}/util/request.js`), 'utf8')
 assert.match(requestSource, /AbortSignal\.timeout\(15000\)/)
 assert.doesNotMatch(requestSource, /console\.log\('\[ERR\]', answer\)/)
-const option = fromBuild('@neteasecloudmusicapienhanced/api/util/option.js')
-const createQR = fromBuild('@neteasecloudmusicapienhanced/api/module/login_qr_create.js')
-const checkQR = fromBuild('@neteasecloudmusicapienhanced/api/module/login_qr_check.js')
+const option = fromBuild(`${sdk}/util/option.js`)
+const checkQR = fromBuild(`${sdk}/module/login_qr_check.js`)
 const previous = process.env.NETEASE_COOKIE
 try {
   process.env.NETEASE_COOKIE = 'unused-fixture'
@@ -23,9 +26,14 @@ try {
   if (previous === undefined) delete process.env.NETEASE_COOKIE
   else process.env.NETEASE_COOKIE = previous
 }
-const qr = await createQR({ key: 'offline', platform: 'web', qrimg: true })
+const qr = await netease.login_qr_create({ key: 'offline', platform: 'web', qrimg: true })
 assert.ok(new URL(qr.body.data.qrurl).searchParams.get('chainId'))
 assert.match(qr.body.data.qrimg, /^data:image\/png;base64,/)
+const authorized = await checkQR({ key: 'offline' }, async () => ({
+  body: { code: 803 }, cookie: ['session=fixture', 'token=fixture'],
+}))
+assert.equal(authorized.body.code, 803)
+assert.equal(authorized.body.cookie, 'session=fixture;token=fixture')
 const failedPoll = await checkQR({ key: 'offline' }, async () => { throw new Error('offline') })
 assert.deepEqual(failedPoll.cookie, [])
 

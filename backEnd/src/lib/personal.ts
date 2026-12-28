@@ -1,4 +1,4 @@
-import type { Response } from '@neteasecloudmusicapienhanced/api'
+import type { Response } from './netease'
 import { ApiError } from '../session'
 
 export interface Account {

@@ -1,4 +1,4 @@
-import { song_detail, song_url_v1, lyric, type SoundQualityType } from '@neteasecloudmusicapienhanced/api'
+import { song_detail, song_url_v1, lyric, type SoundQualityType } from '../lib/netease'
 import { normalizeSong, type UpstreamSong } from '../lib/songs'
 import { ApiError } from '../session'
 

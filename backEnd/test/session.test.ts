@@ -7,7 +7,7 @@ const sdk = vi.hoisted(() => ({
   search: vi.fn(), song_url_v1: vi.fn(), song_detail: vi.fn(), lyric: vi.fn(), recommend_songs: vi.fn(),
   record_recent_song: vi.fn(), homepage_block_page: vi.fn(), playlist_create: vi.fn(), like: vi.fn(), playlist_subscribe: vi.fn(),
 }))
-vi.mock('@neteasecloudmusicapienhanced/api', () => sdk)
+vi.mock('../src/lib/netease', () => sdk)
 
 let app: Awaited<ReturnType<typeof buildApp>>
 const ok = (data: object) => ({ status: 200, body: { code: 200, ...data } })

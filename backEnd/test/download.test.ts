@@ -13,7 +13,7 @@ const taglib = vi.hoisted(() => ({
   ByteVector: { fromByteArray: vi.fn() },
   PictureType: { FrontCover: 3 },
 }))
-vi.mock('@neteasecloudmusicapienhanced/api', () => sdk)
+vi.mock('../src/lib/netease', () => sdk)
 vi.mock('axios', () => ({ default: { get } }))
 vi.mock('node-taglib-sharp', () => taglib)
 
