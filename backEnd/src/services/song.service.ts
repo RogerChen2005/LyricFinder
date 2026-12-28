@@ -11,9 +11,13 @@ export async function getSong(id: number, cookie: string) {
 
 export async function getSongUrl(id: number, cookie: string, level = 'exhigh') {
   const { body } = await song_url_v1({ id, level: level as SoundQualityType, cookie })
-  const item = (body.data as { url?: string; type: string; freeTrialInfo?: unknown }[] | undefined)?.[0]
+  const item = (body.data as { url?: string; type: string; time?: number; freeTrialInfo?: unknown }[] | undefined)?.[0]
   if (!item?.url) throw new ApiError(403, '当前账号无法播放该歌曲')
-  return { id, url: item.url, type: item.type, trial: Boolean(item.freeTrialInfo) }
+  // Only report the duration supplied with the playback grant. Catalog duration
+  // can describe the full track even when this account gets a preview.
+  const durationMs = typeof item.time === 'number' && Number.isFinite(item.time) && item.time > 0
+    ? item.time : undefined
+  return { id, url: item.url, type: item.type, trial: Boolean(item.freeTrialInfo), durationMs }
 }
 
 export async function getLyric(id: number, cookie: string) {

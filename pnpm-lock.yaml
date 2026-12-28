@@ -10,7 +10,7 @@ overrides:
 
 patchedDependencies:
   '@mf-creations/neteasecloudmusicapi@4.42.1':
-    hash: 80644d0024874ae858073116533982f749516f953ad6582554ccced8a1dbec34
+    hash: 3a378df58c53edda22edb5be0d4ed094ae2131e3a12d8f7be406313ac55b26b1
     path: patches/@mf-creations__neteasecloudmusicapi@4.42.1.patch
 
 importers:
@@ -34,7 +34,7 @@ importers:
         version: 5.2.0(@sinclair/typebox@0.34.52)
       '@mf-creations/neteasecloudmusicapi':
         specifier: 4.42.1
-        version: 4.42.1(patch_hash=80644d0024874ae858073116533982f749516f953ad6582554ccced8a1dbec34)
+        version: 4.42.1(patch_hash=3a378df58c53edda22edb5be0d4ed094ae2131e3a12d8f7be406313ac55b26b1)
       '@sinclair/typebox':
         specifier: ^0.34.0
         version: 0.34.52
@@ -3071,7 +3071,7 @@ snapshots:
 
   '@lukeed/ms@2.0.2': {}
 
-  '@mf-creations/neteasecloudmusicapi@4.42.1(patch_hash=80644d0024874ae858073116533982f749516f953ad6582554ccced8a1dbec34)':
+  '@mf-creations/neteasecloudmusicapi@4.42.1(patch_hash=3a378df58c53edda22edb5be0d4ed094ae2131e3a12d8f7be406313ac55b26b1)':
     dependencies:
       '@neteasecloudmusicapienhanced/unblockmusic-utils': 0.4.6
       axios: 1.23.0

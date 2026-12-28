@@ -87,7 +87,9 @@ Linux 默认将程序部署到 `/opt/lyricfinder`，配置及凭证放在 `/etc/
 
 LyricFinder 使用 [MFC-Creations/NeteaseCloudMusicApi](https://github.com/MFC-Creations/NeteaseCloudMusicApi) 的 [Node.js SDK](https://www.npmjs.com/package/@mf-creations/neteasecloudmusicapi) 接入扫码登录、搜索、歌单与歌词等功能。感谢该项目及其上游 [NeteaseCloudMusicApiEnhanced/api-enhanced](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced)、[Binaryify/NeteaseCloudMusicApi](https://github.com/Binaryify/NeteaseCloudMusicApi) 的作者和贡献者。
 
-后端通过 [netease.ts](backEnd/src/lib/netease.ts) 引入 SDK。升级时请复核 [pnpm 补丁](patches) 对 Cookie 隔离、请求超时、错误日志和扫码轮询异常的处理，并运行 `pnpm package:web` 和 `pnpm check:web` 验证生产包。
+后端通过 [netease.ts](backEnd/src/lib/netease.ts) 引入 SDK。首次调用 `xeapi` 时，SDK 生成设备 ID 并注册公钥。并发请求共用一次注册，成功后仅在当前进程内缓存，失败后下次请求重试。无需手动配置公钥。升级时请复核 [pnpm 补丁](patches) 对公钥初始化、Cookie 隔离、请求超时、错误日志和扫码轮询异常的处理，并运行 `pnpm package:web` 和 `pnpm check:web` 验证生产包。
+
+播放接口 `POST /api/song/url` 的 `trial` 表示上游是否返回试听区间。`durationMs` 仅在上游提供有效播放时长时返回，单位为毫秒。歌曲详情中的曲目总长无法确认当前账号可播放的时长。
 
 ## 许可
 

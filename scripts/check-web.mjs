@@ -14,6 +14,9 @@ for (const [name, fn] of Object.entries(netease)) {
 const sdk = '@mf-creations/neteasecloudmusicapi'
 const requestSource = readFileSync(fromBuild.resolve(`${sdk}/util/request.js`), 'utf8')
 assert.match(requestSource, /AbortSignal\.timeout\(15000\)/)
+assert.match(requestSource, /await loadXeapiPublicKey\(\)/)
+assert.doesNotMatch(requestSource, /xeapi_public_key/)
+assert.match(readFileSync(fromBuild.resolve(`${sdk}/module/register_xeapikey.js`), 'utf8'), /AbortSignal\.timeout\(5000\)/)
 assert.doesNotMatch(requestSource, /console\.log\('\[ERR\]', answer\)/)
 const option = fromBuild(`${sdk}/util/option.js`)
 const checkQR = fromBuild(`${sdk}/module/login_qr_check.js`)
