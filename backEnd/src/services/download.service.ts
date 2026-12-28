@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import axios from 'axios'
-import { song_download_url_v1 } from '@neteasecloudmusicapienhanced/api'
+import { song_download_url_v1, type SoundQualityType } from '@neteasecloudmusicapienhanced/api'
 import { File, Picture, ByteVector, PictureType } from 'node-taglib-sharp'
 import { ApiError } from '../session'
 import { getSong } from './song.service'
@@ -61,11 +61,11 @@ export class Downloads {
   private readonly tickets = new Map<string, Ticket>()
   private active = 0
 
-  async prepare(id: number, options: { level?: string; mode: number }, cookie: string, userId?: number) {
+  async prepare(id: number, options: { level?: `${SoundQualityType}`; mode: number }, cookie: string, userId?: number) {
     if (this.active >= 8 || this.tickets.size >= 40) throw new ApiError(429, '下载任务已满')
     this.active++
     try {
-      const { body } = await song_download_url_v1({ id, level: options.level ?? 'exhigh', cookie })
+      const { body } = await song_download_url_v1({ id, level: (options.level ?? 'exhigh') as SoundQualityType, cookie })
       const item = body.data as { url?: string; type?: string } | undefined
       if (body.code !== 200 || !item?.url) throw new ApiError(403, '该歌曲没有下载权限')
       const url = mediaUrl(item.url)
