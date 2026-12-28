@@ -13,10 +13,13 @@
         <button :aria-pressed="albumView" @click="albumView = true">专辑</button>
       </div>
       <div class="details"><slot name="left" :compact="compact" :showAlbum="showAlbum" /></div>
-      <div v-show="!showAlbum" class="words"><slot name="right" /></div>
-      <div v-if="showAlbum" class="album-view">
-        <img v-if="cover" :src="cover" alt="专辑封面" />
-        <app-icon v-else name="disc" size="50%" />
+      <div class="viewer" @touchstart.passive="startSwipe" @touchmove.passive="trackSwipe"
+        @touchend="endSwipe" @touchcancel="start = undefined">
+        <div v-show="!showAlbum" class="words"><slot name="right" /></div>
+        <div v-if="showAlbum" class="album-view">
+          <img v-if="cover" :src="cover" alt="专辑封面" draggable="false" />
+          <app-icon v-else name="disc" size="50%" />
+        </div>
       </div>
     </section>
   </Transition>
@@ -29,10 +32,56 @@ import { useMediaQuery } from '@/composables/useMediaQuery'
 defineProps<{ cover?: string }>()
 const visible = defineModel<boolean>('visible', { required: true })
 const compact = useMediaQuery('(max-width: 700px), (max-width: 950px) and (max-height: 500px)')
-const albumView = ref(false)
+const viewKey = 'lyricfinder.mobilePlayerView'
+function savedAlbumView() {
+  try {
+    return localStorage.getItem(viewKey) === 'album'
+  } catch {
+    return false
+  }
+}
+const albumView = ref(savedAlbumView())
 const showAlbum = computed(() => compact.value && albumView.value)
 const close = ref<HTMLButtonElement>()
+watch(albumView, album => {
+  try {
+    localStorage.setItem(viewKey, album ? 'album' : 'lyrics')
+  } catch { /* Keep the choice in memory when storage is unavailable. */ }
+})
+
+// Only the artwork and lyrics participate. Leave the timeline and controls to the browser.
+let start: Touch | undefined
+function startSwipe(event: TouchEvent) {
+  start = compact.value && event.touches.length === 1 ? event.touches[0] : undefined
+}
+
+function trackSwipe(event: TouchEvent) {
+  if (!start) return
+  if (event.touches.length !== 1) {
+    start = undefined
+    return
+  }
+  const point = event.touches[0]
+  const dy = Math.abs(point.clientY - start.clientY)
+  // A vertical scroll remains a scroll even if the finger drifts sideways later.
+  if (dy > 10 && dy >= Math.abs(point.clientX - start.clientX)) start = undefined
+}
+
+function endSwipe(event: TouchEvent) {
+  const origin = start
+  start = undefined
+  if (!compact.value || !origin || event.touches.length) return
+  const end = event.changedTouches[0]
+  if (!end || end.identifier !== origin.identifier) return
+  const dx = end.clientX - origin.clientX
+  if (Math.abs(dx) < 48 || Math.abs(dx) < Math.abs(end.clientY - origin.clientY) * 1.5) return
+  // Suppress a synthetic tap on a lyric after a horizontal swipe.
+  if (event.cancelable) event.preventDefault()
+  albumView.value = dx < 0
+}
+
 watch(visible, open => {
+  start = undefined
   if (open) close.value?.focus({ preventScroll: true })
   else document.getElementById('album-cover')?.focus({ preventScroll: true })
 }, { flush: 'post' })
@@ -80,7 +129,8 @@ watch(visible, open => {
 .lyrics-view-enter-active, .lyrics-view-leave-active { transition: opacity .24s ease, transform .32s cubic-bezier(.2,.7,.2,1); }
 .lyrics-view-enter-from, .lyrics-view-leave-to { transform: translateY(24px); opacity: 0; }
 .details { min-width: 0; padding: 48px 0 20px; }
-.words { min-width: 0; height: 80vh; }
+.viewer { min-width: 0; height: 80vh; }
+.words, .album-view { height: 100%; }
 .close {
   position: absolute;
   inset: max(12px,env(safe-area-inset-top)) auto auto 18px;
@@ -100,8 +150,14 @@ watch(visible, open => {
   padding: max(12px, env(safe-area-inset-top)) 6vw max(24px, env(safe-area-inset-bottom));
 }
 .compact .details { grid-row: 3; padding: 0; }
-.compact .words, .album-view { grid-row: 2; height: 100%; min-height: 0; }
+.compact .viewer { grid-row: 2; height: 100%; min-height: 0; overflow: hidden; }
+.compact .viewer, .compact .words :deep(#lyrics) { touch-action: pan-y pinch-zoom; }
 .compact .words { mask-image: linear-gradient(transparent, black 6%, black 94%, transparent); }
+@media (prefers-reduced-motion: no-preference) {
+  .compact .words, .album-view { animation: reveal-view .22s ease-out; }
+  .compact .words { --entry: -24px; }
+  @keyframes reveal-view { from { opacity: .3; transform: translateX(var(--entry, 24px)); } }
+}
 .switch {
   display: flex;
   justify-self: center;

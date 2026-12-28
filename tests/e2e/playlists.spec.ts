@@ -275,8 +275,7 @@ test('queue slides in horizontally, supports keyboard dismissal, reordering and 
   await expect(page.locator('#player')).toContainText('未播放歌曲')
 })
 
-test('seeking is shared between the floating bar and the lyrics view', async ({ page, baseURL }) => {
-  await library(page, baseURL!)
+async function mockPlayback(page: Page) {
   // A silent ten-second mono fixture keeps playback completely offline.
   const audio = Buffer.alloc(80044, 128)
   audio.write('RIFF', 0)
@@ -297,10 +296,21 @@ test('seeking is shared between the floating bar and the lyrics view', async ({ 
   await page.route('**/api/song/detail', route => route.fulfill({ json: { album: { cover } } }))
   const lines = Array.from({ length: 20 }, (_, i) => '[00:' + String(i).padStart(2, '0') + ']测试行 ' + i)
   await page.route('**/api/song/lyric', route => route.fulfill({ json: { lyric: lines.join('\n') } }))
+  return cover
+}
+
+async function loadPausedTrack(page: Page) {
   await page.getByRole('link', { name: /夜间/ }).click()
   await page.getByRole('button', { name: '播放全部' }).click()
   const player = page.locator('#player')
   await player.getByRole('button', { name: '暂停', exact: true }).click()
+  return player
+}
+
+test('seeking is shared between the floating bar and the lyrics view', async ({ page, baseURL }) => {
+  await library(page, baseURL!)
+  const cover = await mockPlayback(page)
+  const player = await loadPausedTrack(page)
   const bar = player.getByRole('slider', { name: '播放进度' })
   await expect(bar).toHaveAttribute('max', '10')
   await bar.fill('4')
@@ -346,4 +356,88 @@ test('seeking is shared between the floating bar and the lyrics view', async ({ 
   await page.keyboard.press('Escape')
   await expect(full).toHaveCount(0)
   await expect(bar).toHaveValue('7.5')
+})
+
+test.describe('mobile playback gestures', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } })
+
+  test('swipes switch views and remember the last choice without interfering with scrolling or seeking', async ({ page, baseURL }) => {
+    const cdp = await page.context().newCDPSession(page)
+    async function swipe(x: number, y: number, dx: number, dy: number) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+      for (let i = 1; i <= 5; i++) {
+        await cdp.send('Input.dispatchTouchEvent', {
+          type: 'touchMove', touchPoints: [{ x: x + dx * i / 5, y: y + dy * i / 5 }],
+        })
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    }
+
+    const full = page.getByRole('dialog', { name: '正在播放' })
+    const lyrics = full.locator('#lyrics')
+    const bar = full.getByRole('slider', { name: '播放进度' })
+    const album = full.getByRole('button', { name: '专辑', exact: true })
+    await library(page, baseURL!)
+    await mockPlayback(page)
+    async function openPlayer() {
+      const player = await loadPausedTrack(page)
+      await player.getByRole('button', { name: '打开歌词' }).tap()
+      await expect(full).toHaveCSS('transform', 'none')
+      await expect(bar).toHaveAttribute('max', '10')
+    }
+
+    await openPlayer()
+    await bar.fill('4')
+    const line = lyrics.locator('.lyric').nth(5)
+    await expect(line).toBeInViewport()
+    await swipe(200, 250, -26, 2)
+    await expect(lyrics).toBeVisible()
+    const box = (await line.boundingBox())!
+    await swipe(box.x + box.width * .7, box.y + box.height / 2, -65, 4)
+    await expect(album).toHaveAttribute('aria-pressed', 'true')
+    await expect(full.getByAltText('专辑封面')).toBeVisible()
+    await expect(bar).toHaveValue('4')
+    await expect(full.getByRole('button', { name: '播放', exact: true })).toBeVisible()
+
+    // A new document picks up the last swipe. Returning to lyrics restores the current line.
+    await page.goto('/#/list')
+    await page.reload()
+    await openPlayer()
+    await expect(album).toHaveAttribute('aria-pressed', 'true')
+    await bar.fill('4')
+    await swipe(130, 250, 140, -5)
+    await expect(lyrics.locator('.current-lyric')).toHaveText('测试行 4')
+    await expect(lyrics.locator('.current-lyric')).toBeInViewport()
+    expect(await page.evaluate(() => localStorage.getItem('lyricfinder.mobilePlayerView'))).toBe('lyrics')
+
+    const track = (await bar.boundingBox())!
+    await swipe(track.x + track.width * .4, track.y + track.height / 2, -90, 0)
+    await expect.poll(() => bar.inputValue().then(Number)).toBeLessThan(3)
+    await expect(lyrics).toBeVisible()
+    await lyrics.locator('.lyric').nth(4).tap()
+    await expect(full.getByRole('button', { name: '暂停', exact: true })).toBeVisible()
+    await full.getByRole('button', { name: '暂停', exact: true }).tap()
+    await expect(lyrics.locator('.current-lyric')).toHaveText('测试行 4')
+    const scrollTop = () => lyrics.evaluate(el => el.scrollTop)
+    let previous = await scrollTop()
+    const initial = previous
+    await swipe(230, 350, -65, -175)
+    // A tap during native momentum scrolling stops the scroll instead of clicking the tab.
+    await expect.poll(async () => {
+      const current = await scrollTop()
+      const settled = current > initial && current === previous
+      previous = current
+      return settled
+    }).toBe(true)
+    await expect(lyrics).toBeVisible()
+    await album.tap()
+    await expect(lyrics).toBeHidden()
+    await page.goto('/#/list')
+    await page.reload()
+    await openPlayer()
+    await expect(album).toHaveAttribute('aria-pressed', 'true')
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await expect(lyrics).toBeVisible()
+    await expect(full.locator('.full-art')).toBeVisible()
+  })
 })
