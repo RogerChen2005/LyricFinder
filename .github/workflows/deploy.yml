@@ -45,6 +45,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency: lyricfinder-production
+    env:
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/lyricfinder' }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -53,14 +55,19 @@ jobs:
 
       - name: Identify the archive from this run
         id: release
-        run: echo "sha256=$(sha256sum artifact/web.tar.gz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+        run: |
+          if [[ ! "$DEPLOY_PATH" =~ ^(/[a-zA-Z0-9_.-]+)+$ || "$DEPLOY_PATH/" =~ /\.\.?/ ]]; then
+            echo "DEPLOY_PATH must be an absolute directory without dot segments or shell expansions." >&2
+            exit 1
+          fi
+          echo "sha256=$(sha256sum artifact/web.tar.gz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Stage files while the current service is running
         uses: burnett01/rsync-deployments@7.0.1
         with:
           switches: -avc
           path: artifact/web.tar.gz
-          remote_path: ${{ secrets.DEPLOY_PATH }}/.incoming/
+          remote_path: ${{ env.DEPLOY_PATH }}/.incoming/
           remote_host: ${{ secrets.SSH_HOST }}
           remote_user: ${{ secrets.SSH_USER }}
           remote_port: ${{ secrets.SSH_PORT || 22 }}
@@ -76,5 +83,5 @@ jobs:
           username: ${{ secrets.SSH_USER }}
           key: ${{ secrets.SSH_KEY }}
           port: ${{ secrets.SSH_PORT || 22 }}
-          envs: WEB_SHA256,HEALTH_PORT
+          envs: DEPLOY_PATH,WEB_SHA256,HEALTH_PORT
           script_path: ${{ github.workspace }}/artifact/deploy-web.sh
