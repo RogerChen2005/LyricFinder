@@ -21,7 +21,7 @@ interface Challenge {
 declare module 'fastify' {
   interface FastifyInstance {
     accounts: {
-      catalog: string
+      audioCookie: string
       secure: boolean
       sessions: Map<string, Session>
       pending: Map<string, Challenge>
@@ -34,10 +34,10 @@ const LOGIN = 'lf_login'
 const lifetime = 24 * 3600
 const qrLifetime = 180
 
-export function setupSessions(app: FastifyInstance, catalog: string, secure: boolean) {
+export function setupSessions(app: FastifyInstance, audioCookie: string, secure: boolean) {
   const sessions = new Map<string, Session>()
   const pending = new Map<string, Challenge>()
-  app.decorate('accounts', { catalog, secure, sessions, pending })
+  app.decorate('accounts', { audioCookie, secure, sessions, pending })
   const timer = setInterval(() => {
     for (const [id, s] of sessions) if (s.expires <= Date.now()) sessions.delete(id)
     for (const [id, c] of pending) if (c.expires <= Date.now()) pending.delete(id)
@@ -69,9 +69,13 @@ export function requireUser(request: FastifyRequest) {
   return user
 }
 
-// Only use the operator's credential for catalog reads. Never for personal routes.
-export function catalogCookie(request: FastifyRequest): string {
-  return request.server.accounts.catalog || currentUser(request)?.cookie || ''
+export function userCookie(request: FastifyRequest): string {
+  return currentUser(request)?.cookie ?? ''
+}
+
+// Only for resolving a playback or download URL. Tags and artwork use the listener.
+export function audioCookie(request: FastifyRequest): string {
+  return request.server.accounts.audioCookie || userCookie(request)
 }
 
 export function storeChallenge(request: FastifyRequest, reply: FastifyReply, key: string) {

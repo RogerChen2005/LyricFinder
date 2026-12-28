@@ -21,8 +21,8 @@
     </article>
     <article class="details">
       <h2>曲库访问</h2>
-      <p>{{ session.serverConfigured ? '公开曲库请求使用服务端配置的账号。' :
-        profile ? '曲库请求使用当前个人账号。' : '当前使用匿名曲库，部分歌曲可能不可用。' }}</p>
+      <p v-if="session.serverConfigured">仅在获取播放和下载音频地址时使用服务端账号。</p>
+      <p>{{ profile ? '搜索、歌词、专辑等使用当前个人账号。' : '当前匿名浏览，部分内容可能不可用。' }}</p>
       <p>每日推荐、最近播放和歌单修改只使用个人账号。退出登录会清除本次会话。</p>
       <router-link v-if="profile" to="/list">管理我的歌单 →</router-link>
     </article>
