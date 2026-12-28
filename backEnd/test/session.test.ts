@@ -45,6 +45,20 @@ async function login() {
   return { lf_session: session.value }
 }
 
+it.each([
+  { time: 30000, freeTrialInfo: { start: 0, end: 30 }, expected: { trial: true, durationMs: 30000 } },
+  { time: 261466, freeTrialInfo: null, expected: { trial: false, durationMs: 261466 } },
+  { time: undefined, freeTrialInfo: null, expected: { trial: false } },
+  { time: -1, freeTrialInfo: null, expected: { trial: false } },
+])('reports only the playback grant and its available duration for time=$time', async ({ time, freeTrialInfo, expected }) => {
+  app = await buildApp()
+  sdk.song_url_v1.mockResolvedValue(ok({ data: [{ url: 'fixture', type: 'mp3', time, freeTrialInfo }] }))
+  const reply = await post('song/url', {}, { id: 7 })
+  expect(reply.statusCode).toBe(200)
+  expect(reply.json()).toEqual({ id: 7, url: 'fixture', type: 'mp3', ...expected })
+  expect(sdk.song_detail).not.toHaveBeenCalled()
+})
+
 it('uses the current login for local catalog requests and returns to guest access on logout', async () => {
   const serverCookie = loadServerCookie({ LYRICFINDER_TARGET: 'local', NCM_COOKIE: 'catalog-value' })
   app = await buildApp({ serverCookie, secure: true })

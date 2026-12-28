@@ -10,17 +10,68 @@ diff --git a/util/option.js b/util/option.js
      ua: query.ua || '',
      proxy: query.proxy,
      realIP: query.realIP,
+diff --git a/module/register_xeapikey.js b/module/register_xeapikey.js
+--- a/module/register_xeapikey.js
++++ b/module/register_xeapikey.js
+@@ -33,3 +33,4 @@
+   const res = await axios({
++    signal: AbortSignal.timeout(5000),
+     method: 'POST',
+     url: APP_CONF.apiDomain + '/api/bsr/sk/get',
 diff --git a/util/request.js b/util/request.js
 --- a/util/request.js
 +++ b/util/request.js
-@@ -440,5 +440,6 @@
+@@ -36,15 +36,14 @@
+ )
+-const xeapiPublicKeyPath = path.resolve(tmpPath, './xeapi_public_key')
+-let xeapi_public_key = null
++// Library consumers do not run the CLI's generateConfig. Keep the verified
++// registration in this process, independent of account cookies and shared tmp.
++const xeapiKey = require('./xeapiKey')
++const { generateDeviceId } = require('./index')
++let xeapiRegistration
+ const loadXeapiPublicKey = () => {
+-  if (!xeapi_public_key && fs.existsSync(xeapiPublicKeyPath)) {
+-    try {
+-      xeapi_public_key = JSON.parse(
+-        fs.readFileSync(xeapiPublicKeyPath, 'utf-8'),
+-      )
+-    } catch (error) {
+-      console.log('[ERR]', error)
+-    }
+-  }
+-  return xeapi_public_key
++  xeapiRegistration ??= xeapiKey.getXeapiPublicKey({}, generateDeviceId())
++    .catch((error) => {
++      xeapiRegistration = undefined
++      throw error
++    })
++  return xeapiRegistration
+ }
+@@ -218,3 +217,5 @@
+ const createRequest = async (uri, data, options) => {
++  const xeapiPublicKey =
++    options.crypto === 'xeapi' ? await loadXeapiPublicKey() : undefined
+   let token = ''
+   switch (options.checkToken) {
+@@ -256,3 +257,4 @@
+     if (typeof cookie === 'object') {
+       cookie = processCookieObject(cookie, crypto)
++      if (xeapiPublicKey) cookie.deviceId ||= xeapiPublicKey.deviceId
+       Object.keys(headers).forEach((name) => {
+@@ -300,4 +302,3 @@
+       case 'xeapi':
+-        const xeapiPublicKey = loadXeapiPublicKey()
+         if (!xeapiPublicKey) {
+           throw new Error('xeapi public key is missing')
+@@ -440,5 +441,6 @@
      // settings创建
      let settings = {
 +      signal: AbortSignal.timeout(15000),
        method: 'POST',
        url: url,
        headers: headers,
-@@ -606,14 +607,12 @@
+@@ -606,14 +608,12 @@
          if (answer.status === 200) {
            resolve(answer)
          } else {
