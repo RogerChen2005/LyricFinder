@@ -4,7 +4,7 @@ import { loadServerCookie } from '../src/config'
 
 const sdk = vi.hoisted(() => ({
   login_qr_key: vi.fn(), login_qr_create: vi.fn(), login_qr_check: vi.fn(), user_account: vi.fn(),
-  search: vi.fn(), song_url_v1: vi.fn(), song_detail: vi.fn(), lyric: vi.fn(), recommend_songs: vi.fn(),
+  cloudsearch: vi.fn(), song_url_v1: vi.fn(), song_detail: vi.fn(), lyric: vi.fn(), recommend_songs: vi.fn(),
   artists: vi.fn(), artist_album: vi.fn(), album: vi.fn(),
   record_recent_song: vi.fn(), homepage_block_page: vi.fn(), playlist_create: vi.fn(), like: vi.fn(), playlist_subscribe: vi.fn(),
 }))
@@ -122,7 +122,7 @@ describe('server sessions', () => {
 
   it('uses the server credential only for the audio URL, including when browsing anonymously', async () => {
     const cookies = await login()
-    sdk.search.mockResolvedValue(ok({ result: { songs: [song], songCount: 1 } }))
+    sdk.cloudsearch.mockResolvedValue(ok({ result: { songs: [song], songCount: 1 } }))
     sdk.song_detail.mockResolvedValue(ok({ songs: [song] }))
     sdk.song_url_v1.mockResolvedValue(ok({ data: [{ url: 'fixture', type: 'mp3', sensitive: 'hidden' }] }))
     sdk.lyric.mockResolvedValue(ok({}))
@@ -141,7 +141,7 @@ describe('server sessions', () => {
         expect((await post(route, session, { id: 7 })).statusCode).toBe(200)
       }
       await post('search/album', session, { key: 'Fixture' })
-      for (const method of [sdk.search, sdk.lyric, sdk.song_detail, sdk.album, sdk.artists, sdk.artist_album]) {
+      for (const method of [sdk.cloudsearch, sdk.lyric, sdk.song_detail, sdk.album, sdk.artists, sdk.artist_album]) {
         expect(method.mock.lastCall![0].cookie).toBe(expected)
       }
       expect(sdk.song_url_v1.mock.lastCall![0].cookie).toBe('catalog-value')
@@ -200,7 +200,7 @@ describe('server sessions', () => {
   })
 
   it('redacts rejected SDK payloads and disallows untrusted extra fields', async () => {
-    sdk.search.mockRejectedValue({ body: { cookie: 'private-value' }, message: 'catalog-value' })
+    sdk.cloudsearch.mockRejectedValue({ body: { cookie: 'private-value' }, message: 'catalog-value' })
     const result = await post('search/song', {}, { key: 'fixture' })
     expect(result.statusCode).toBe(502)
     expect(result.body).not.toMatch(/private-value|catalog-value/)

@@ -3,7 +3,7 @@ export {
   type Response,
   type SoundQualityType,
   login_qr_key, login_qr_create, login_qr_check, user_account,
-  search, album, artists, artist_album,
+  cloudsearch, album, artists, artist_album,
   homepage_block_page, recommend_songs, record_recent_song,
   song_detail, song_url_v1, song_download_url_v1, lyric,
   like, likelist,

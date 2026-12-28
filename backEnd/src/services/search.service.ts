@@ -1,4 +1,4 @@
-import { search } from '../lib/netease'
+import { cloudsearch } from '../lib/netease'
 import { normalizeSong, type UpstreamSong } from '../lib/songs'
 import { ApiError } from '../session'
 import type { SearchAlbum, SearchPlaylist, SearchArtist, SearchResults } from '../types'
@@ -11,10 +11,6 @@ type Results = {
   albums?: Album[]; albumCount?: number
   playlists?: Playlist[]; playlistCount?: number
   artists?: Artist[]; artistCount?: number
-  song?: { songs?: UpstreamSong[]; moreText?: string }
-  album?: { albums?: Album[]; moreText?: string }
-  playList?: { playLists?: Playlist[]; moreText?: string }
-  artist?: { artists?: Artist[]; moreText?: string }
 }
 
 export function albumSummary(a: Album): SearchAlbum {
@@ -27,27 +23,39 @@ function artistSummary(a: Artist): SearchArtist {
   return { id: a.id, name: a.name, img: a.img1v1Url || a.picUrl }
 }
 
-const categories = { all: 1018, list: 1000, song: 1, artist: 100, album: 10 } as const
-export async function find(category: keyof typeof categories, query: { key: string; offset?: number }, cookie: string) {
-  const { body } = await search({ keywords: query.key.trim(), offset: query.offset ?? 0, limit: 30, type: categories[category], cookie })
-  if (body.code !== 200) throw new ApiError(502, '搜索暂时不可用')
-  const result = (body.result ?? {}) as Results
+const categories = { list: 1000, song: 1, artist: 100, album: 10 } as const
+type Category = keyof typeof categories
+
+export async function find(category: Category | 'all', query: { key: string; offset?: number }, cookie: string) {
+  const params = { keywords: query.key.trim(), offset: query.offset ?? 0, cookie }
+  async function page(kind: Category, limit: number): Promise<Results> {
+    const { body } = await cloudsearch({ ...params, type: categories[kind], limit })
+    if (body.code !== 200) throw new ApiError(502, '搜索暂时不可用')
+    return (body.result ?? {}) as Results
+  }
+
+  if (category === 'all') {
+    // cloudsearch returns an empty result for type 1018. Keep successful sections
+    // visible even if another category is temporarily unavailable.
+    const preview = (kind: Category) => page(kind, 5).catch(() => undefined)
+    const [song, album, artist, list] = await Promise.all([
+      preview('song'), preview('album'), preview('artist'), preview('list'),
+    ])
+    if (!song && !album && !artist && !list) throw new ApiError(502, '搜索暂时不可用')
+    return {
+      songs: (song?.songs ?? []).map(normalizeSong),
+      albums: (album?.albums ?? []).map(albumSummary),
+      artists: (artist?.artists ?? []).map(artistSummary),
+      lists: (list?.playlists ?? []).map(playlistSummary),
+      moreText: { song: '更多单曲', album: '更多专辑', list: '更多歌单', artist: '更多歌手' },
+    } satisfies SearchResults
+  }
+
+  const result = await page(category, 30)
   switch (category) {
     case 'song': return { songs: (result.songs ?? []).map(normalizeSong), count: result.songCount ?? 0 }
     case 'album': return { albums: (result.albums ?? []).map(albumSummary), count: result.albumCount ?? 0 }
     case 'artist': return { artists: (result.artists ?? []).map(artistSummary), count: result.artistCount ?? 0 }
     case 'list': return { lists: (result.playlists ?? []).map(playlistSummary), count: result.playlistCount ?? 0 }
-    case 'all': return {
-      songs: (result.song?.songs ?? []).map(normalizeSong),
-      albums: (result.album?.albums ?? []).map(albumSummary),
-      artists: (result.artist?.artists ?? []).map(artistSummary),
-      lists: (result.playList?.playLists ?? []).map(playlistSummary),
-      moreText: {
-        song: result.song?.moreText || '更多单曲',
-        album: result.album?.moreText || '更多专辑',
-        list: result.playList?.moreText || '更多歌单',
-        artist: result.artist?.moreText || '更多歌手',
-      },
-    } satisfies SearchResults
   }
 }
