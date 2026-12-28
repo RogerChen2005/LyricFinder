@@ -13,7 +13,11 @@ Web 客户端通过同源 HTTP 调用 Fastify。Vue Router 使用 hash 路由，
 
 ## 部署
 
-从仓库根目录运行 `pnpm package:web` 和 `pnpm check:web`。生成的 build 目录可以独立运行。Linux 服务应设置 `NODE_ENV=production`，通过环境变量或独立文件注入曲库凭证，设置方法见[根目录说明](../../README.md)。
+从仓库根目录运行 `pnpm package:web` 和 `pnpm check:web`。生成的 build 目录可以独立运行。部署目标由后端在启动时读取，切换时无需重新构建。
+
+- 本地应用设置 `LYRICFINDER_TARGET=local`。不读取共享曲库凭证，按请求使用当前会话的扫码登录凭证，未登录时匿名访问。
+- Linux 服务在 systemd 服务环境中设置 `LYRICFINDER_TARGET=server`、`NODE_ENV=production` 和 `NCM_COOKIE_FILE=/etc/lyricfinder/catalog.cookie`。也可直接注入 `NCM_COOKIE`。缺少凭证或目标无效会导致启动失败。
+- 未设置部署目标的旧服务继续按原有顺序读取凭证。使用旧文件的服务迁移到 `server` 时，需显式设置 `NCM_COOKIE_FILE`。详见[账号与隐私](../../README.md#账号与隐私)。
 
 GitHub Actions 在 PR 和 main 推送时验证，只有 main 推送在验证通过后进入部署。工作流需要 SSH_HOST、SSH_USER、SSH_KEY、DEPLOY_PATH 等仓库密钥，可选 SSH_PORT 和仓库变量 HEALTH_PORT。服务器需有 Node.js 24、rsync、tar、curl 及名为 lyricfinder 的 systemd 服务。部署用户需有写入目标目录及非交互重启该服务的权限。
 
