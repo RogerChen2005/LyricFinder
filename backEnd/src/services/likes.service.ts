@@ -1,4 +1,4 @@
-import { like, likelist } from '@neteasecloudmusicapienhanced/api'
+import { like, likelist } from '../lib/netease'
 import { Type } from '@sinclair/typebox'
 import { Value } from '@sinclair/typebox/value'
 import { checked, upstreamError, type Account } from '../lib/personal'

@@ -1,0 +1,20 @@
+[Unit]
+Description=LyricFinder
+After=network.target
+
+[Service]
+Type=simple
+User=lyricfinder
+Group=lyricfinder
+WorkingDirectory=/opt/lyricfinder
+EnvironmentFile=/etc/lyricfinder/service.env
+ExecStart=/opt/lyricfinder/runtime/node src/index.js
+Restart=on-failure
+RestartSec=5
+PrivateTmp=true
+ProtectHome=true
+NoNewPrivileges=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

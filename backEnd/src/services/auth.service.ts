@@ -1,4 +1,4 @@
-import { login_qr_key, login_qr_create, login_qr_check, user_account } from '@neteasecloudmusicapienhanced/api'
+import { login_qr_key, login_qr_create, login_qr_check, user_account } from '../lib/netease'
 import type { UserInfo } from '../types'
 import { checked } from '../lib/personal'
 import { ApiError } from '../session'
@@ -7,7 +7,9 @@ export async function requestQr() {
   const result = await login_qr_key({})
   const key = (result.body.data as { unikey?: string } | undefined)?.unikey
   if (!key) throw new ApiError(502, '无法生成登录码')
-  const image = await login_qr_create({ key, qrimg: true })
+  // The SDK's web QR example includes a chainId in the scan URL.
+  const options = { key, qrimg: true, platform: 'web' }
+  const image = await login_qr_create(options)
   const qrimg = (image.body.data as { qrimg?: string } | undefined)?.qrimg
   if (!qrimg?.startsWith('data:image/png;base64,')) throw new ApiError(502, '无法生成二维码')
   return { key, qrimg }

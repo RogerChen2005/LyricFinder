@@ -2,11 +2,11 @@
 # Sent directly by the SSH action. Only replace files owned by this release.
 set -euo pipefail
 
-# The upload destination can use shell shorthand. Ask systemd for the actual
-# service directory instead of interpreting the upload path a second time.
+# Keep the upload target and the service in sync, including for manual runs.
+deploy_path=${DEPLOY_PATH:-/opt/lyricfinder}
 workdir=$(systemctl show --property=WorkingDirectory --value lyricfinder.service)
-if [[ "$workdir" != /* || "$workdir" == / ]] || ! cd -- "$workdir"; then
-  echo "Invalid or inaccessible WorkingDirectory for lyricfinder.service" >&2
+if [[ "$workdir" != /* || "$workdir" == / || "$workdir" != "$deploy_path" ]] || ! cd -- "$workdir"; then
+  echo "DEPLOY_PATH must match an accessible WorkingDirectory for lyricfinder.service" >&2
   exit 1
 fi
 
@@ -19,6 +19,7 @@ fi
 
 release=$(mktemp -d .incoming/release.XXXXXXXX)
 previous=$(mktemp -d .incoming/previous.XXXXXXXX)
+umask 0027
 tar -xzf "$archive" -C "$release"
 files=(src static node_modules package.json License.txt)
 for file in "${files[@]}"; do

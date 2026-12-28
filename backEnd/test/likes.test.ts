@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { buildApp } from '../src/app'
 
 const sdk = vi.hoisted(() => ({ like: vi.fn(), likelist: vi.fn() }))
-vi.mock('@neteasecloudmusicapienhanced/api', () => sdk)
+vi.mock('../src/lib/netease', () => sdk)
 let app: Awaited<ReturnType<typeof buildApp>>
 
 beforeAll(async () => {

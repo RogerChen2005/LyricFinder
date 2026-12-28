@@ -1,0 +1,49 @@
+diff --git a/util/option.js b/util/option.js
+--- a/util/option.js
++++ b/util/option.js
+@@ -9,7 +9,7 @@
+       ? query.cookie
+       : hasCookie(headerCookie)
+         ? headerCookie
+-        : process.env.NETEASE_COOKIE,
++        : '',
+     ua: query.ua || '',
+     proxy: query.proxy,
+     realIP: query.realIP,
+diff --git a/util/request.js b/util/request.js
+--- a/util/request.js
++++ b/util/request.js
+@@ -440,5 +440,6 @@
+     // settings创建
+     let settings = {
++      signal: AbortSignal.timeout(15000),
+       method: 'POST',
+       url: url,
+       headers: headers,
+@@ -606,14 +607,12 @@
+         if (answer.status === 200) {
+           resolve(answer)
+         } else {
+-          console.log('[ERR]', answer)
+           reject(answer)
+         }
+       })
+       .catch((err) => {
+         answer.status = 502
+         answer.body = { code: 502, msg: err.message || err }
+-        console.log('[ERR]', answer)
+         reject(answer)
+       })
+   })
+diff --git a/module/login_qr_check.js b/module/login_qr_check.js
+--- a/module/login_qr_check.js
++++ b/module/login_qr_check.js
+@@ -23,7 +23,7 @@
+     return {
+       status: 200,
+       body: {},
+-      cookie: result.cookie,
++      cookie: [],
+     }
+   }
+ }

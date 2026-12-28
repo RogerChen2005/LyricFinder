@@ -1,4 +1,4 @@
-import { homepage_block_page, recommend_songs, record_recent_song } from '@neteasecloudmusicapienhanced/api'
+import { homepage_block_page, recommend_songs, record_recent_song } from '../lib/netease'
 import { homepage_format } from '../lib/homepage_format'
 import { normalizeSong, type UpstreamSong } from '../lib/songs'
 import { checked } from '../lib/personal'

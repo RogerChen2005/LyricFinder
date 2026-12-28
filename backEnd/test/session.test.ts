@@ -7,7 +7,7 @@ const sdk = vi.hoisted(() => ({
   search: vi.fn(), song_url_v1: vi.fn(), song_detail: vi.fn(), lyric: vi.fn(), recommend_songs: vi.fn(),
   record_recent_song: vi.fn(), homepage_block_page: vi.fn(), playlist_create: vi.fn(), like: vi.fn(), playlist_subscribe: vi.fn(),
 }))
-vi.mock('@neteasecloudmusicapienhanced/api', () => sdk)
+vi.mock('../src/lib/netease', () => sdk)
 
 let app: Awaited<ReturnType<typeof buildApp>>
 const ok = (data: object) => ({ status: 200, body: { code: 200, ...data } })
@@ -31,6 +31,7 @@ async function login() {
   const qr = await post('auth/qr')
   expect(qr.statusCode).toBe(200)
   expect(qr.json()).toEqual({ qrimg: 'data:image/png;base64,AAAA' })
+  expect(sdk.login_qr_create).toHaveBeenCalledWith({ key: 'qr-key', qrimg: true, platform: 'web' })
   const challenge = qr.cookies.find(c => c.name === 'lf_login')!
   expect(challenge).toMatchObject({ httpOnly: true, secure: true, path: '/api' })
   const check = await post('auth/qr/check', { lf_login: challenge.value })
@@ -69,6 +70,25 @@ describe('server sessions', () => {
   beforeEach(async () => {
     const serverCookie = loadServerCookie({ LYRICFINDER_TARGET: 'server', NCM_COOKIE: 'catalog-value' })
     app = await buildApp({ serverCookie, secure: true })
+  })
+
+  it('keeps a browser challenge through repeated waiting and confirmation polls', async () => {
+    sdk.login_qr_check.mockResolvedValueOnce(ok({ code: 801 }))
+      .mockResolvedValueOnce(ok({ code: 801 }))
+      .mockResolvedValueOnce(ok({ code: 802 }))
+    const qr = await post('auth/qr')
+    expect(qr.headers['cache-control']).toBe('no-store')
+    const challenge = qr.cookies.find(c => c.name === 'lf_login')!
+    expect(challenge).toMatchObject({ path: '/api', maxAge: 180, httpOnly: true, secure: true })
+    const browser = { lf_login: challenge.value }
+    for (const code of [801, 801, 802, 803]) {
+      const result = await post('auth/qr/check', browser)
+      expect(result.headers['cache-control']).toBe('no-store')
+      expect(result.json().code).toBe(code)
+      expect(result.body).not.toContain('private-value')
+    }
+    expect((await post('auth/qr/check', browser)).json().code).toBe(800)
+    expect(sdk.login_qr_check).toHaveBeenCalledTimes(4)
   })
 
   it('keeps configured credentials out of guest status and personal calls', async () => {

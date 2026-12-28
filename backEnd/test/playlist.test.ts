@@ -6,7 +6,7 @@ const sdk = vi.hoisted(() => ({
   playlist_create: vi.fn(), playlist_name_update: vi.fn(), playlist_delete: vi.fn(),
   playlist_tracks: vi.fn(), playlist_subscribe: vi.fn(),
 }))
-vi.mock('@neteasecloudmusicapienhanced/api', () => sdk)
+vi.mock('../src/lib/netease', () => sdk)
 
 let app: Awaited<ReturnType<typeof buildApp>>
 const mine = { id: 7, name: '我的歌单', userId: 100, trackCount: 31, specialType: 0 }

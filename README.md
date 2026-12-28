@@ -74,7 +74,15 @@ LYRICFINDER_TARGET=server NODE_ENV=production NCM_COOKIE_FILE=/etc/lyricfinder/c
 
 生产包解压后在包目录中使用 `node src/index.js`。服务默认监听 `127.0.0.1:3030`，可用 `HOST`、`PORT` 修改。检查 `GET /api/health`。生产环境默认设置 Secure Cookie，建议通过 HTTPS 访问。仅本机 HTTP 调试可显式使用 `COOKIE_SECURE=false`。复制部署包时须保留依赖中的相对符号链接。
 
+Linux 默认将程序部署到 `/opt/lyricfinder`，配置及凭证放在 `/etc/lyricfinder`。如需更改目录，请同步修改 GitHub Actions 仓库变量 `DEPLOY_PATH` 和 systemd 的工作目录与启动路径。使用 `/lf/` 子路径时，参照 [NGINX 示例](deploy/nginx-lf.conf) 改写登录 Cookie 的 Path，否则扫码轮询可能立即显示过期。
+
 详细说明见 [HTTP 接口](backEnd/docs/command.md)、[架构与部署](backEnd/docs/framework.md) 和 [前端设计](frontEnd/README.md)。目前交付 Web 版，桌面端仍在选型。
+
+## 致谢
+
+LyricFinder 使用 [MFC-Creations/NeteaseCloudMusicApi](https://github.com/MFC-Creations/NeteaseCloudMusicApi) 的 [Node.js SDK](https://www.npmjs.com/package/@mf-creations/neteasecloudmusicapi) 接入扫码登录、搜索、歌单与歌词等功能。感谢该项目及其上游 [NeteaseCloudMusicApiEnhanced/api-enhanced](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced)、[Binaryify/NeteaseCloudMusicApi](https://github.com/Binaryify/NeteaseCloudMusicApi) 的作者和贡献者。
+
+后端通过 [netease.ts](backEnd/src/lib/netease.ts) 引入 SDK。升级时请复核 [pnpm 补丁](patches) 对 Cookie 隔离、请求超时、错误日志和扫码轮询异常的处理，并运行 `pnpm package:web` 和 `pnpm check:web` 验证生产包。
 
 ## 许可
 

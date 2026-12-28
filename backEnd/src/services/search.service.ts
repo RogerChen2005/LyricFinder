@@ -1,4 +1,4 @@
-import { search } from '@neteasecloudmusicapienhanced/api'
+import { search } from '../lib/netease'
 import { normalizeSong, type UpstreamSong } from '../lib/songs'
 import { ApiError } from '../session'
 import type { SearchAlbum, SearchPlaylist, SearchArtist, SearchResults } from '../types'

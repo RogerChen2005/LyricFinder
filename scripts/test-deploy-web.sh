@@ -6,7 +6,7 @@ set -euo pipefail
 script=$(cat "$(dirname "$0")/deploy-web.sh")
 root=$(mktemp -d)
 trap 'rm -rf -- "${root:?}"' EXIT
-export service="$root/service directory"
+export service="$root/service"
 mkdir -p "$service/.incoming" "$root/package"/{src,static,node_modules} "$root/login"
 cd "$root/login"
 printf 'old\n' > "$service/package.json"
@@ -39,8 +39,12 @@ expect_rejected() {
   [[ $(cat "$service/package.json") == old && ! -e "$service/restarts" ]]
 }
 
+unset DEPLOY_PATH
+expect_rejected 'WorkingDirectory'
+export DEPLOY_PATH="$service"
 TEST_WORKDIR='' expect_rejected 'WorkingDirectory'
-TEST_WORKDIR="$root/login" expect_rejected 'Missing or mismatched'
+TEST_WORKDIR="$root/login" expect_rejected 'WorkingDirectory'
+DEPLOY_PATH="$root/login" TEST_WORKDIR="$root/login" expect_rejected 'Missing or mismatched'
 WEB_SHA256=$(printf '%064d' 0) expect_rejected 'Missing or mismatched'
 
 # An HTTP 200 HTML page from the old site must not pass the JSON health check.

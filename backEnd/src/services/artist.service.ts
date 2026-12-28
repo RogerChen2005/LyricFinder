@@ -1,4 +1,4 @@
-import { artists, artist_album } from '@neteasecloudmusicapienhanced/api'
+import { artists, artist_album } from '../lib/netease'
 import { normalizeSong, type UpstreamSong } from '../lib/songs'
 import { albumSummary } from './search.service'
 import { ApiError } from '../session'
