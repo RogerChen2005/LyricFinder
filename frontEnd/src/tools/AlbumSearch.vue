@@ -22,7 +22,7 @@
 import { ref, onBeforeUnmount } from 'vue'
 import { Check, Disc3, Search } from '@lucide/vue'
 import type { SearchAlbum } from '../../../shared/contracts'
-import api from '@/utils/request'
+import { searchAlbums, thumbnail } from './cover'
 
 const props = defineProps<{ initial: string; busy: boolean; selected?: number }>()
 defineEmits<{ select: [album: SearchAlbum] }>()
@@ -34,25 +34,16 @@ const error = ref('')
 const controller = new AbortController()
 onBeforeUnmount(() => controller.abort())
 
-function thumbnail(src: string) {
-  if (!/^https?:\/\/[\w.-]+\.music\.(126\.net|163\.com)\//i.test(src)) return
-  const url = new URL(src)
-  url.protocol = 'https:'
-  url.searchParams.set('param', '112y112')
-  return url.href
-}
-
 async function search() {
   const key = query.value.trim()
   if (!key || pending.value || props.busy) return
   pending.value = true
   error.value = ''
   try {
-    const { data } = await api.post<{ albums: SearchAlbum[] }>('/api/search/album', { key }, { signal: controller.signal })
-    results.value = data.albums
+    results.value = await searchAlbums(key, controller.signal)
     searched.value = true
   } catch {
-    error.value = '搜索失败，请重试或使用本地图片。'
+    error.value = '搜索失败，请重试。'
   } finally {
     pending.value = false
   }

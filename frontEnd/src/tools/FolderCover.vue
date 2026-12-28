@@ -74,9 +74,8 @@ import { onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { ArrowUpFromLine, ChevronLeft, Disc3, Download, FileMusic, Image as ImageIcon, ImagePlus, LoaderCircle, Search, ShieldCheck, Undo2 } from '@lucide/vue'
 import type { SearchAlbum } from '../../../shared/contracts'
 import { saveFile } from '@/services/files'
-import api from '@/utils/request'
 import AlbumSearch from './AlbumSearch.vue'
-import { audioExtensions, readArtwork, readTrack, writeArtwork } from './cover'
+import { albumArtwork, audioExtensions, readArtwork, readTrack, writeArtwork } from './cover'
 
 const audioInput = ref<HTMLInputElement>()
 const imageInput = ref<HTMLInputElement>()
@@ -158,9 +157,7 @@ function onDrop(event: DragEvent) {
 
 function useAlbum(album: SearchAlbum) {
   void run('正在获取封面…', async () => {
-    const { data } = await api.post<Blob>('/api/album/cover', { id: album.id }, { responseType: 'blob', signal, timeout: 25000 })
-      .catch(() => { throw new Error('获取封面失败，请选择其他专辑或本地图片') })
-    artwork.value = { ...await readArtwork(data, album.name), id: album.id }
+    artwork.value = await albumArtwork(album, signal)
   })
 }
 
