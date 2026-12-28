@@ -16,17 +16,34 @@ pnpm dev
 
 ## 账号与隐私
 
+同一个构建包可以用于本地应用和服务端。启动后端时设置环境变量 `LYRICFINDER_TARGET`，切换目标或更新凭证后重启后端即可。
+
+| 部署目标 | 曲库请求使用的账号 |
+| --- | --- |
+| `local` | 扫码后使用当前会话的个人账号。未登录或退出后匿名访问。忽略所有服务端曲库凭证，即使设置了 `NODE_ENV=production` |
+| `server` | 使用 `NCM_COOKIE` 或 `NCM_COOKIE_FILE` 指定的曲库账号。缺少凭证时启动报错 |
+| 未设置 | 保留旧行为，优先使用已配置的曲库账号，其次使用当前个人账号，最后匿名访问 |
+
+构建完成后，在仓库根目录用 PowerShell 启动本地应用。
+
+```powershell
+$env:LYRICFINDER_TARGET = 'local'
+node build/src/index.js
+```
+
+开发时可以把最后一行换成 `pnpm dev`。也可以复制 [`.env.example`](.env.example) 为 `.env`，用 `node --env-file=.env build/src/index.js` 显式加载。只在后端配置这些变量。
+
 | 功能 | 请求使用的账号 |
 | --- | --- |
-| 搜索、歌手、专辑、歌曲详情、歌词、播放和下载 | 优先使用服务端配置的曲库账号。未配置时使用当前用户，或匿名访问 |
+| 搜索、歌手、专辑、歌曲详情、歌词、播放和下载 | 按上表选择曲库账号 |
 | 首页精选、浏览歌单和曲目 | 当前用户或匿名访问 |
 | 我的歌单、收藏、喜欢、每日推荐和最近播放 | 必须由用户扫码登录，服务端曲库账号不能代替用户 |
 
-曲库账号在服务启动时按以下顺序读取，修改后重启服务。
+服务端曲库凭证按以下顺序读取。
 
 1. 环境变量 `NCM_COOKIE` 中的完整 Cookie 字符串。
 2. `NCM_COOKIE_FILE` 指定的纯文本文件。建议使用服务用户独占可读的绝对路径，例如 `/etc/lyricfinder/catalog.cookie`。显式指定的文件缺失或为空时启动失败。
-3. 兼容旧配置。生产环境使用服务用户的 `~/.cookie`，开发环境使用进程工作目录下的 `cookies/cookie.txt`，通过工作区启动时即 `backEnd/cookies/cookie.txt`。
+3. 仅在未设置 `LYRICFINDER_TARGET` 时兼容旧配置。生产环境使用服务用户的 `~/.cookie`，开发环境使用进程工作目录下的 `cookies/cookie.txt`，通过工作区启动时即 `backEnd/cookies/cookie.txt`。
 
 不要把凭证写入仓库、前端、`VITE_*` 或构建产物。使用曲库账号意味着有权访问站点的人都能通过服务发起曲库请求。只在有权使用的范围内部署，按需在 HTTPS 反向代理上设置访问控制、限流和日志脱敏。媒体权限和可用音质由网易云音乐决定。
 
@@ -52,7 +69,7 @@ pnpm dev
 ```sh
 pnpm package:web
 pnpm check:web
-NODE_ENV=production NCM_COOKIE_FILE=/etc/lyricfinder/catalog.cookie node build/src/index.js
+LYRICFINDER_TARGET=server NODE_ENV=production NCM_COOKIE_FILE=/etc/lyricfinder/catalog.cookie node build/src/index.js
 ```
 
 生产包解压后在包目录中使用 `node src/index.js`。服务默认监听 `127.0.0.1:3030`，可用 `HOST`、`PORT` 修改。检查 `GET /api/health`。生产环境默认设置 Secure Cookie，建议通过 HTTPS 访问。仅本机 HTTP 调试可显式使用 `COOKIE_SECURE=false`。复制部署包时须保留依赖中的相对符号链接。

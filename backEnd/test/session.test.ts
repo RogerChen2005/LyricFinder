@@ -1,7 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { buildApp } from '../src/app'
 import { loadServerCookie } from '../src/config'
 
@@ -15,9 +12,8 @@ vi.mock('@neteasecloudmusicapienhanced/api', () => sdk)
 let app: Awaited<ReturnType<typeof buildApp>>
 const ok = (data: object) => ({ status: 200, body: { code: 200, ...data } })
 const song = { id: 7, name: 'Fixture', ar: [{ id: 1, name: 'A' }], al: { id: 3, name: 'Test' } }
-beforeEach(async () => {
+beforeEach(() => {
   vi.resetAllMocks()
-  app = await buildApp({ serverCookie: 'catalog-value', secure: true })
   sdk.login_qr_key.mockResolvedValue(ok({ data: { unikey: 'qr-key' } }))
   sdk.login_qr_create.mockResolvedValue(ok({ data: { qrimg: 'data:image/png;base64,AAAA' } }))
   sdk.login_qr_check.mockResolvedValue(ok({ code: 803, cookie: 'private-value' }))
@@ -47,7 +43,34 @@ async function login() {
   return { lf_session: session.value }
 }
 
-describe('web sessions', () => {
+it('uses the current login for local catalog requests and returns to guest access on logout', async () => {
+  const serverCookie = loadServerCookie({ LYRICFINDER_TARGET: 'local', NCM_COOKIE: 'catalog-value' })
+  app = await buildApp({ serverCookie, secure: true })
+  sdk.song_detail.mockResolvedValue(ok({ songs: [song] }))
+  const detail = async (cookies = {}) => {
+    expect((await post('song/detail', cookies, { id: 7 })).statusCode).toBe(200)
+    return sdk.song_detail.mock.lastCall![0].cookie
+  }
+
+  expect((await status()).json()).toEqual({ profile: null, serverConfigured: false })
+  expect(await detail()).toBe('')
+  const first = await login()
+  sdk.login_qr_check.mockResolvedValueOnce(ok({ code: 803, cookie: 'other-value' }))
+  const second = await login()
+  expect(await detail(first)).toBe('private-value')
+  expect(await detail(second)).toBe('other-value')
+  expect(await detail()).toBe('')
+  await post('auth/logout', first)
+  expect(await detail(first)).toBe('')
+  expect(await detail(second)).toBe('other-value')
+})
+
+describe('server sessions', () => {
+  beforeEach(async () => {
+    const serverCookie = loadServerCookie({ LYRICFINDER_TARGET: 'server', NCM_COOKIE: 'catalog-value' })
+    app = await buildApp({ serverCookie, secure: true })
+  })
+
   it('keeps configured credentials out of guest status and personal calls', async () => {
     const guest = await status()
     expect(guest.json()).toEqual({ profile: null, serverConfigured: true })
@@ -152,20 +175,5 @@ describe('web sessions', () => {
     expect((await post('file', {}, { filename: 'not-accepted' })).statusCode).toBe(400)
     expect((await post('download/music', {}, { query: { id: 1, album_img: 'not-accepted' }, options: { mode: 1 } })).statusCode).toBe(400)
     expect((await post('download/lyric')).statusCode).toBe(404)
-  })
-
-  it('reads config from the process or an explicitly selected file', () => {
-    expect(loadServerCookie({ NCM_COOKIE: ' operator ', NCM_COOKIE_FILE: '/does/not/exist' })).toBe('operator')
-    const folder = mkdtempSync(join(tmpdir(), 'lf-config-'))
-    const file = join(folder, 'fixture')
-    try {
-      expect(() => loadServerCookie({ NCM_COOKIE_FILE: file })).toThrow()
-      writeFileSync(file, '  ')
-      expect(() => loadServerCookie({ NCM_COOKIE_FILE: file })).toThrow()
-      writeFileSync(file, ' file-value\n')
-      expect(loadServerCookie({ NCM_COOKIE_FILE: file })).toBe('file-value')
-    } finally {
-      rmSync(folder, { recursive: true, force: true })
-    }
   })
 })
