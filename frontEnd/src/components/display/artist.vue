@@ -1,8 +1,8 @@
 <template>
     <el-container class="container">
-        <el-main v-loading="loading" style="padding: 28px 36px; overflow: auto;">
+        <el-main v-loading="loading" style="padding: 24px var(--inset); overflow: auto;">
             <div class="detail-header">
-                <img class="detail-cover artist-cover" :src="detail.pic" />
+                <img v-if="detail.pic" alt="" class="detail-cover artist-cover" :src="detail.pic" />
                 <div class="detail-meta">
                     <div class="detail-type">歌手</div>
                     <div class="detail-name">{{ detail.name }}</div>
@@ -17,9 +17,9 @@
                 </el-tab-pane>
                 <el-tab-pane label="专辑" name="album">
                     <div class="card-grid">
-                        <el-card v-on:click="display_album(item)" v-for="item in albums" :key="item.id" class="songlist_card"
+                        <el-card role="link" tabindex="0" @click="display_album(item)" @keydown.enter="display_album(item)" v-for="item in albums" :key="item.id" class="songlist_card"
                             :body-style="{ padding: '0' }" shadow="never">
-                            <img class="card-cover" :src="item.cover_img">
+                            <img alt="" loading="lazy" class="card-cover" :src="item.cover_img">
                             <div class="card-info">
                                 <p class="card-name">{{ item.name }}</p>
                                 <p class="card-meta">{{ item.artist }} · {{ item.count }}首</p>
@@ -27,8 +27,8 @@
                         </el-card>
                     </div>
                     <el-footer class="footer" height="50px">
-                        <el-pagination @current-change="handle_page_change" v-model:current-page="page"
-                            :default-page-size="30" background layout="prev, pager, next, jumper" :total="count" />
+                        <el-pagination v-model:current-page="page"
+                            :default-page-size="30" background :pager-count="5" layout="prev, pager, next" :total="count" />
                     </el-footer>
                 </el-tab-pane>
                 <el-tab-pane label="简介" name="description">
@@ -40,65 +40,75 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { ElCard } from 'element-plus'
+import 'element-plus/es/components/card/style/css'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useAppStore } from '@/stores'
+import { usePlayerStore } from '@/stores/player'
+import type { SongRef, ArtistDetail, SearchAlbum } from '../../../../shared/contracts'
 import axios from '@/utils/request'
 import SongTable from './SongTable.vue'
 
-const store = useAppStore()
+const player = usePlayerStore()
 const route = useRoute()
 const router = useRouter()
 
-const id = ref(0)
+const id = computed(() => Number(route.query.id))
 const count = ref(0)
-const list = ref<any[]>([])
+const list = ref<SongRef[]>([])
 const loading = ref(true)
-const detail = ref<any>({})
-const albums = ref<any[]>([])
+const detail = ref<Partial<ArtistDetail>>({})
+const albums = ref<SearchAlbum[]>([])
 const activeName = ref('song')
 const page = ref(1)
 
 function listen_all() {
-    ;(store as unknown as Record<string, Record<string, Function>>).player?.listen_all(list.value)
+    player.listen_all(list.value)
 }
 
-function init() {
+watch(id, async (value, _, cleanup) => {
+    const controller = new AbortController()
+    const { signal } = controller
+    cleanup(() => controller.abort())
+    activeName.value = 'song'
+    page.value = 1
     loading.value = true
     detail.value = {}
-    axios.post('/api/artist/info', { id: id.value }).then((res) => {
-        detail.value = res.data.info
-        list.value = res.data.songs
-        handle_page_change(1)
-        loading.value = false
-    })
-}
+    list.value = []
+    try {
+        const { data } = await axios.post<{ info: ArtistDetail; songs: SongRef[] }>('/api/artist/info', { id: value }, { signal })
+        if (!signal.aborted) {
+            detail.value = data.info
+            list.value = data.songs
+        }
+    } catch {
+        if (!signal.aborted) detail.value = { name: '歌手加载失败' }
+    } finally {
+        if (!signal.aborted) loading.value = false
+    }
+}, { immediate: true })
 
-function handle_page_change(index: number) {
-    axios.post('/api/artist/album', {
-        id: id.value,
-        offset: (index - 1) * 30
-    }).then((res) => {
-        albums.value = res.data.albums
-        count.value = res.data.count
-    })
-}
+watch([id, page], async ([value, index], _, cleanup) => {
+    const controller = new AbortController()
+    const { signal } = controller
+    cleanup(() => controller.abort())
+    albums.value = []
+    try {
+        const { data } = await axios.post<{ albums: SearchAlbum[]; count: number }>('/api/artist/album', {
+            id: value, offset: (index - 1) * 30,
+        }, { signal })
+        if (!signal.aborted) {
+            albums.value = data.albums
+            count.value = data.count
+        }
+    } catch {
+        if (!signal.aborted) count.value = 0
+    }
+}, { immediate: true })
 
 function display_album(item: { id: number }) {
-    router.push(`./album?id=${item.id}`)
+    router.push({ path: '/album', query: { id: item.id } })
 }
-
-function onRouteChange() {
-    id.value = Number(route.query.id)
-    if (id.value) init()
-}
-
-route && onRouteChange()
-
-watch(() => route.query, () => {
-    id.value = Number(route.query.id)
-    if (id.value) init()
-})
 </script>
 
 <style scoped>
@@ -109,8 +119,8 @@ watch(() => route.query, () => {
 }
 
 .detail-cover {
-    width: 200px;
-    height: 200px;
+    width: clamp(90px, 18vw, 200px);
+    height: clamp(90px, 18vw, 200px);
     border-radius: var(--radius-lg);
     object-fit: cover;
     box-shadow: var(--shadow-lg);
@@ -122,6 +132,8 @@ watch(() => route.query, () => {
 }
 
 .detail-meta {
+    min-width: 0;
+    overflow-wrap: anywhere;
     display: flex;
     flex-direction: column;
     justify-content: center;
@@ -137,7 +149,7 @@ watch(() => route.query, () => {
 }
 
 .detail-name {
-    font-size: 28px;
+    font-size: clamp(20px, 3vw, 28px);
     font-weight: 700;
     color: var(--text-color);
     letter-spacing: -0.5px;

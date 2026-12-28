@@ -1,29 +1,15 @@
-import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
-import * as searchService from '../services/search.service'
+import type { FastifyInstance } from 'fastify'
+import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox'
+import { Type } from '@sinclair/typebox'
+import { find } from '../services/search.service'
+import { object, offset } from '../schema'
+import { catalogCookie } from '../session'
 
-export default async function searchRoutes(app: FastifyInstance): Promise<void> {
-  app.post('/api/search', async (request, reply) => {
-    const data = request.body as Record<string, any>
-    return searchService.search_all(reply, data)
-  })
-
-  app.post('/api/search/song', async (request, reply) => {
-    const data = request.body as Record<string, any>
-    return searchService.search_song(reply, data)
-  })
-
-  app.post('/api/search/list', async (request, reply) => {
-    const data = request.body as Record<string, any>
-    return searchService.search_list(reply, data)
-  })
-
-  app.post('/api/search/album', async (request, reply) => {
-    const data = request.body as Record<string, any>
-    return searchService.search_album(reply, data)
-  })
-
-  app.post('/api/search/artist', async (request, reply) => {
-    const data = request.body as Record<string, any>
-    return searchService.search_artist(reply, data)
-  })
+export default async function searchRoutes(server: FastifyInstance) {
+  const app = server.withTypeProvider<TypeBoxTypeProvider>()
+  const schema = { body: object({ key: Type.String({ minLength: 1, maxLength: 200, pattern: '\\S' }), offset }) }
+  for (const category of ['all', 'song', 'list', 'album', 'artist'] as const) {
+    const url = category === 'all' ? '/api/search' : '/api/search/' + category
+    app.post(url, { schema }, req => find(category, req.body, catalogCookie(req)))
+  }
 }

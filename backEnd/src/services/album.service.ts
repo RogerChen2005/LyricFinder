@@ -1,35 +1,19 @@
-import { FastifyReply } from 'fastify'
 import { album } from '@neteasecloudmusicapienhanced/api'
-import { artists_conv } from '../lib/artists'
+import { normalizeSong, type UpstreamSong } from '../lib/songs'
+import { ApiError } from '../session'
 
-export async function get_album(reply: FastifyReply, query: Record<string, any>) {
-  try {
-    const result = await album({ id: query.id, realIP: "116.25.146.177" })
-    const body = result.body as any
-    const songlist = body.album
-    const data: any[] = []
-    for (const i of body.songs) {
-      data.push({
-        title: i.name,
-        id: i.id,
-        artists: artists_conv(i.ar),
-        album: { name: i.al.name, id: i.al.id, cover: i.al.picUrl },
-      })
-    }
-    reply.status(200)
-    return JSON.stringify({
-      detail: {
-        name: songlist.name,
-        cover_img: songlist.picUrl,
-        create_time: songlist.publishTime,
-        count: songlist.size,
-        description: songlist.description,
-      },
-      songs: data,
-    })
-  } catch (e) {
-    console.log(e)
-    reply.status(500)
-    return ''
+export async function getAlbum(id: number, cookie: string) {
+  const { body } = await album({ id, cookie })
+  const info = body.album as { name: string; picUrl: string; publishTime: number; size: number; description?: string }
+  if (!info) throw new ApiError(404, '未找到该专辑')
+  return {
+    detail: {
+      name: info.name,
+      cover_img: info.picUrl,
+      create_time: info.publishTime,
+      count: info.size,
+      description: info.description ?? '',
+    },
+    songs: ((body.songs ?? []) as UpstreamSong[]).map(normalizeSong),
   }
 }

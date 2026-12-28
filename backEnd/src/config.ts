@@ -1,22 +1,20 @@
-import path from 'path'
-import os from 'os'
-import fs from 'fs'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 
-export const PORT = 3030
-export const TEMP_PATH = path.join(__dirname, '..', 'temp')
+export const PORT = Number(process.env.PORT ?? 3030)
+export const HOST = process.env.HOST || '127.0.0.1'
 
-const isDev = process.env.NODE_ENV !== 'production'
-export const COOKIE_PATH = isDev
-  ? path.resolve(__dirname, '..', JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf-8')).cookiePath)
-  : path.join(os.homedir(), '.cookie')
-console.log(`Cookie path: ${COOKIE_PATH} (${isDev ? 'dev' : 'prod'})`)
-
-export function ensureTempPath(): void {
-  if (!fs.existsSync(TEMP_PATH)) {
-    fs.mkdirSync(TEMP_PATH, { recursive: true })
+// Read once at startup. Explicit configuration errors should stop deployment.
+export function loadServerCookie(env = process.env): string {
+  if (env.NCM_COOKIE?.trim()) return env.NCM_COOKIE.trim()
+  if (env.NCM_COOKIE_FILE) {
+    const value = fs.readFileSync(env.NCM_COOKIE_FILE, 'utf8').trim()
+    if (!value) throw new Error('NCM_COOKIE_FILE is empty')
+    return value
   }
-}
-
-export function loadCookie(): string {
-  return String(fs.readFileSync(COOKIE_PATH))
+  const legacy = env.NODE_ENV === 'production'
+    ? path.join(os.homedir(), '.cookie')
+    : path.resolve(process.cwd(), 'cookies/cookie.txt')
+  return fs.existsSync(legacy) ? fs.readFileSync(legacy, 'utf8').trim() : ''
 }

@@ -6,7 +6,7 @@
         <div id="right">
             <slot name="right"></slot>
         </div>
-        <div id="close" @click="handleClose"><box-icon color='var(--text-color-light)' size="28px" name="x"></box-icon></div>
+        <button id="close" type="button" aria-label="关闭歌词" @click="handleClose"><box-icon color='var(--text-color-light)' size="28px" name="x"></box-icon></button>
     </div>
 </template>
 
@@ -64,7 +64,7 @@ defineExpose({ handleClose })
     position: absolute;
     width: 100%;
     height: 100%;
-    background-color: var(--bg-color-solid);
+    background-color: #242639;
     border-radius: var(--radius-lg);
     transform: translate(-50%, -50%);
     top: 50%;
@@ -84,7 +84,9 @@ defineExpose({ handleClose })
     top: 0;
     width: 100%;
     height: 100%;
-    backdrop-filter: blur(20px) brightness(75%) saturate(1.2);
+    background: rgba(9,12,24,.45);
+    -webkit-backdrop-filter: blur(36px) saturate(1.25);
+    backdrop-filter: blur(36px) saturate(1.25);
 }
 
 #left {
@@ -93,7 +95,7 @@ defineExpose({ handleClose })
     left: 20%;
     top: 50%;
     transform: translate(-50%, -50%);
-    width: 27%;
+    width: min(27%, 46vh);
     height: 80%;
     text-align: center;
     display: flex;
@@ -127,7 +129,16 @@ defineExpose({ handleClose })
     transition: background var(--transition-fast);
 }
 
+#close { background: none; border: none; }
 #close:hover {
     background: rgba(255,255,255,0.1);
+}
+
+@media (max-width: 620px) {
+    #left { left: 50%; top: 27%; width: 76%; height: 48%; }
+    #right { left: 50%; top: 77%; width: 88%; height: 40%; }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+    #bg::after { background: #181925; backdrop-filter: none; }
 }
 </style>

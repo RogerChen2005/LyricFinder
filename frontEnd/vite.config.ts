@@ -17,6 +17,14 @@ export default defineConfig({
   },
   build: {
     outDir: 'static',
+    rollupOptions: {
+      output: {
+        // Keep the Vue runtime cacheable independently of the application.
+        manualChunks(id) {
+          if (/\/node_modules\/(?:@vue|vue|vue-router|pinia)\//.test(id)) return 'vue-runtime'
+        }
+      }
+    },
   },
   base: "./"
 })

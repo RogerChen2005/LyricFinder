@@ -1,98 +1,74 @@
-name: Build & Deploy
+name: Verify and deploy Web
 
 on:
+  pull_request:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
-  build:
+  verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-
       - uses: pnpm/action-setup@v4
-        with:
-          version: 10
-
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-
-      - name: Build frontend
-        working-directory: frontEnd
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:e2e
+      - run: pnpm package:web
+      - run: pnpm check:web
+      - name: Archive the verified package, preserving pnpm symlinks
         run: |
-          pnpm install --frozen-lockfile
-          pnpm run build
-
-      - name: Build backend
-        working-directory: backEnd
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm run build
-
-      - name: Assemble artifact
-        run: |
-          mkdir -p dist/static dist/cookies dist/temp
-          cp -r backEnd/dist/* dist/
-          cp -r frontEnd/static/* dist/static/
-          cp backEnd/package.json dist/
-          cp backEnd/package-lock.json dist/
-
-      - name: Install production dependencies
-        working-directory: dist
-        run: npm ci --omit=dev --no-audit --no-fund
-
+          mkdir artifact
+          tar -czf artifact/web.tar.gz -C build src static node_modules package.json License.txt
+          cp scripts/deploy-web.sh artifact/
       - uses: actions/upload-artifact@v4
         with:
           name: lyricfinder
-          path: dist/
+          path: artifact/
+          retention-days: 7
 
   deploy:
-    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: verify
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main'
+    timeout-minutes: 10
+    concurrency: lyricfinder-production
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: lyricfinder
-          path: dist/
+          path: artifact/
 
-      - name: Stop Remote Service
-        uses: appleboy/ssh-action@v1.2.5
-        with:
-          host: ${{ secrets.SSH_HOST }}
-          username: ${{ secrets.SSH_USER }}
-          key: ${{ secrets.SSH_KEY }}
-          port: ${{ secrets.SSH_PORT || 22 }}
-          script: sudo systemctl stop lyricfinder || true
-
-      - name: Deploy via rsync
+      - name: Stage files while the current service is running
         uses: burnett01/rsync-deployments@7.0.1
         with:
-          switches: -avzr --delete --exclude=node_modules
-          path: dist/
-          remote_path: ${{ secrets.DEPLOY_PATH }}/
+          switches: -av
+          path: artifact/
+          remote_path: ${{ secrets.DEPLOY_PATH }}/.incoming/
           remote_host: ${{ secrets.SSH_HOST }}
           remote_user: ${{ secrets.SSH_USER }}
           remote_port: ${{ secrets.SSH_PORT || 22 }}
           remote_key: ${{ secrets.SSH_KEY }}
 
-      - name: Upload node_modules
-        uses: burnett01/rsync-deployments@7.0.1
-        with:
-          switches: -avzr --delete
-          path: dist/node_modules/
-          remote_path: ${{ secrets.DEPLOY_PATH }}/node_modules/
-          remote_host: ${{ secrets.SSH_HOST }}
-          remote_user: ${{ secrets.SSH_USER }}
-          remote_port: ${{ secrets.SSH_PORT || 22 }}
-          remote_key: ${{ secrets.SSH_KEY }}
-
-      - name: Restart service
+      - name: Activate release and check health
         uses: appleboy/ssh-action@v1.2.5
+        env:
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          HEALTH_PORT: ${{ vars.HEALTH_PORT || 3030 }}
         with:
           host: ${{ secrets.SSH_HOST }}
           username: ${{ secrets.SSH_USER }}
           key: ${{ secrets.SSH_KEY }}
           port: ${{ secrets.SSH_PORT || 22 }}
-          script: sudo systemctl restart lyricfinder
+          envs: DEPLOY_PATH,HEALTH_PORT
+          script: cd -- "${DEPLOY_PATH:?}" && bash .incoming/deploy-web.sh

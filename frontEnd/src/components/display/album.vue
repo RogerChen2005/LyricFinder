@@ -1,8 +1,8 @@
 <template>
     <el-container class="container">
-        <el-main v-loading="loading" style="padding: 28px 36px; overflow: auto;">
+        <el-main v-loading="loading" style="padding: 24px var(--inset); overflow: auto;">
             <div class="detail-header">
-                <img class="detail-cover" :src="detail.cover_img" />
+                <img v-if="detail.cover_img" alt="" class="detail-cover" :src="detail.cover_img" />
                 <div class="detail-meta">
                     <div class="detail-type">专辑</div>
                     <div class="detail-name">{{ detail.name }}</div>
@@ -25,41 +25,47 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { useAppStore } from '@/stores'
+import { ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { usePlayerStore } from '@/stores/player'
+import type { SongRef, AlbumDetail } from '../../../../shared/contracts'
 import axios from '@/utils/request'
 import SongTable from './SongTable.vue'
 
-const store = useAppStore()
+const player = usePlayerStore()
 const route = useRoute()
-const router = useRouter()
 
-const id = ref(0)
-const list = ref<any[]>([])
+
+
+const list = ref<SongRef[]>([])
 const loading = ref(true)
-const detail = ref<any>({})
+const detail = ref<Partial<AlbumDetail>>({})
 const activeName = ref('song')
 
 function listen_all() {
-    ;(store as unknown as any).player && ((store as unknown as Record<string, Record<string, Function>>).player.listen_all(list.value))
+    player.listen_all(list.value)
 }
 
-function init() {
+watch(() => route.query.id, async (id, _, cleanup) => {
+    const controller = new AbortController()
+    const { signal } = controller
+    cleanup(() => controller.abort())
     loading.value = true
-    axios.post('/api/album', { id: id.value }).then((res) => {
-        detail.value = res.data.detail
-        list.value = res.data.songs
-        loading.value = false
-    })
-}
-
-function display_artist(item: { id: number }) {
-    router.push(`./artist?id=${item.id}`)
-}
-
-id.value = Number(route.query.id)
-if (id.value) init()
+    try {
+        const { data } = await axios.post('/api/album', { id: Number(id) }, { signal })
+        if (!signal.aborted) {
+            detail.value = data.detail
+            list.value = data.songs
+        }
+    } catch {
+        if (!signal.aborted) {
+            detail.value = { name: '专辑加载失败' }
+            list.value = []
+        }
+    } finally {
+        if (!signal.aborted) loading.value = false
+    }
+}, { immediate: true })
 </script>
 
 <style scoped>
@@ -70,8 +76,8 @@ if (id.value) init()
 }
 
 .detail-cover {
-    width: 200px;
-    height: 200px;
+    width: clamp(90px, 18vw, 200px);
+    height: clamp(90px, 18vw, 200px);
     border-radius: var(--radius-lg);
     object-fit: cover;
     box-shadow: var(--shadow-lg);
@@ -79,6 +85,8 @@ if (id.value) init()
 }
 
 .detail-meta {
+    min-width: 0;
+    overflow-wrap: anywhere;
     display: flex;
     flex-direction: column;
     justify-content: center;
@@ -94,7 +102,7 @@ if (id.value) init()
 }
 
 .detail-name {
-    font-size: 28px;
+    font-size: clamp(20px, 3vw, 28px);
     font-weight: 700;
     color: var(--text-color);
     letter-spacing: -0.5px;

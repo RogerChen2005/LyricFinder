@@ -1,124 +1,53 @@
-import { FastifyReply } from 'fastify'
 import { search } from '@neteasecloudmusicapienhanced/api'
-import { artists_conv } from '../lib/artists'
-import type { SearchAlbum, SearchPlaylist, SearchArtist } from '../types'
+import { normalizeSong, type UpstreamSong } from '../lib/songs'
+import { ApiError } from '../session'
+import type { SearchAlbum, SearchPlaylist, SearchArtist, SearchResults } from '../types'
 
-export async function search_all(reply: FastifyReply, query: Record<string, any>) {
-  const result = await search({ keywords: query.key, type: 1018, realIP: "116.25.146.177" })
-  const body = result.body as any
-  const songs: any[] = []
-  const albums: SearchAlbum[] = []
-  const lists: SearchPlaylist[] = []
-  const artistList: SearchArtist[] = []
-  const moreText: Record<string, string> = {}
-
-  if (body.result.song) {
-    for (const i of body.result.song.songs) {
-      songs.push({
-        id: i.id,
-        title: i.name,
-        album: { name: i.al.name, id: i.al.id },
-        artists: artists_conv(i.ar),
-      })
-    }
-    moreText.song = body.result.song.moreText
-  }
-  if (body.result.album) {
-    for (const i of body.result.album.albums) {
-      albums.push({
-        id: i.id,
-        name: i.name,
-        cover_img: i.picUrl,
-        count: i.size,
-        artist: i.artist.name,
-      })
-    }
-    moreText.album = body.result.album.moreText
-  }
-  if (body.result.playList) {
-    for (const i of body.result.playList.playLists) {
-      lists.push({
-        id: i.id,
-        name: i.name,
-        cover_img: i.coverImgUrl,
-        creator: i.creator.nickname,
-        count: i.trackCount,
-      })
-    }
-    moreText.list = body.result.playList.moreText
-  }
-  if (body.result.artist) {
-    for (const i of body.result.artist.artists) {
-      artistList.push({
-        id: i.id,
-        name: i.name,
-        img: i.img1v1Url,
-      })
-    }
-    moreText.artist = body.result.artist.moreText
-  }
-
-  reply.status(200)
-  return JSON.stringify({ songs, lists, albums, artists: artistList, moreText })
+type Album = { id: number; name: string; picUrl: string; size: number; artist?: { name: string } }
+type Playlist = { id: number; name: string; coverImgUrl: string; creator?: { nickname: string }; trackCount: number }
+type Artist = { id: number; name: string; img1v1Url?: string; picUrl?: string }
+type Results = {
+  songs?: UpstreamSong[]; songCount?: number
+  albums?: Album[]; albumCount?: number
+  playlists?: Playlist[]; playlistCount?: number
+  artists?: Artist[]; artistCount?: number
+  song?: { songs?: UpstreamSong[]; moreText?: string }
+  album?: { albums?: Album[]; moreText?: string }
+  playList?: { playLists?: Playlist[]; moreText?: string }
+  artist?: { artists?: Artist[]; moreText?: string }
 }
 
-export async function search_list(reply: FastifyReply, query: Record<string, any>) {
-  const result = await search({ keywords: query.key, offset: query.offset, limit: 30, type: 1000, realIP: "116.25.146.177" })
-  const body = result.body as any
-  const data: SearchPlaylist[] = []
-  for (const i of body.result.playlists) {
-    data.push({
-      id: i.id,
-      name: i.name,
-      cover_img: i.coverImgUrl,
-      creator: i.creator.nickname,
-      count: i.trackCount,
-    })
-  }
-  reply.status(200)
-  return JSON.stringify({ lists: data, count: body.result.playlistCount })
+export function albumSummary(a: Album): SearchAlbum {
+  return { id: a.id, name: a.name, cover_img: a.picUrl, count: a.size, artist: a.artist?.name ?? '' }
+}
+function playlistSummary(p: Playlist): SearchPlaylist {
+  return { id: p.id, name: p.name, cover_img: p.coverImgUrl, creator: p.creator?.nickname ?? '', count: p.trackCount }
+}
+function artistSummary(a: Artist): SearchArtist {
+  return { id: a.id, name: a.name, img: a.img1v1Url || a.picUrl }
 }
 
-export async function search_song(reply: FastifyReply, query: Record<string, any>) {
-  const result = await search({ keywords: query.key, offset: query.offset, limit: 30, type: 1, realIP: "116.25.146.177" })
-  const body = result.body as any
-  const data: any[] = []
-  for (const i of body.result.songs) {
-    data.push({
-      id: i.id,
-      title: i.name,
-      album: { name: i.album.name, id: i.album.id },
-      artists: artists_conv(i.artists),
-    })
+const categories = { all: 1018, list: 1000, song: 1, artist: 100, album: 10 } as const
+export async function find(category: keyof typeof categories, query: { key: string; offset?: number }, cookie: string) {
+  const { body } = await search({ keywords: query.key.trim(), offset: query.offset ?? 0, limit: 30, type: categories[category], cookie })
+  if (body.code !== 200) throw new ApiError(502, '搜索暂时不可用')
+  const result = (body.result ?? {}) as Results
+  switch (category) {
+    case 'song': return { songs: (result.songs ?? []).map(normalizeSong), count: result.songCount ?? 0 }
+    case 'album': return { albums: (result.albums ?? []).map(albumSummary), count: result.albumCount ?? 0 }
+    case 'artist': return { artists: (result.artists ?? []).map(artistSummary), count: result.artistCount ?? 0 }
+    case 'list': return { lists: (result.playlists ?? []).map(playlistSummary), count: result.playlistCount ?? 0 }
+    case 'all': return {
+      songs: (result.song?.songs ?? []).map(normalizeSong),
+      albums: (result.album?.albums ?? []).map(albumSummary),
+      artists: (result.artist?.artists ?? []).map(artistSummary),
+      lists: (result.playList?.playLists ?? []).map(playlistSummary),
+      moreText: {
+        song: result.song?.moreText || '更多单曲',
+        album: result.album?.moreText || '更多专辑',
+        list: result.playList?.moreText || '更多歌单',
+        artist: result.artist?.moreText || '更多歌手',
+      },
+    } satisfies SearchResults
   }
-  reply.status(200)
-  return JSON.stringify({ songs: data, count: body.result.songCount })
-}
-
-export async function search_album(reply: FastifyReply, query: Record<string, any>) {
-  const result = await search({ keywords: query.key, offset: query.offset, limit: 30, type: 10, realIP: "116.25.146.177" })
-  const body = result.body as any
-  const data: SearchAlbum[] = []
-  for (const i of body.result.albums) {
-    data.push({
-      id: i.id,
-      name: i.name,
-      cover_img: i.picUrl,
-      count: i.size,
-      artist: i.artist.name,
-    })
-  }
-  reply.status(200)
-  return JSON.stringify({ albums: data, count: body.result.albumCount })
-}
-
-export async function search_artist(reply: FastifyReply, query: Record<string, any>) {
-  const result = await search({ keywords: query.key, offset: query.offset, limit: 30, type: 100, realIP: "116.25.146.177" })
-  const body = result.body as any
-  const data: SearchArtist[] = []
-  for (const i of body.result.artists) {
-    data.push({ id: i.id, name: i.name, img: i.img1v1Url })
-  }
-  reply.status(200)
-  return JSON.stringify({ artists: data, count: body.result.artistCount })
 }

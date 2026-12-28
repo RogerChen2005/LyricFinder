@@ -1,15 +1,63 @@
-# Lyric Finder
+# LyricFinder
 
-Lyric Finder is a NCM downloader, vary from lyric, songs as well as covers.
+LyricFinder 由一个为本地音乐匹配歌词的脚本发展而来。现在可以在浏览器里搜索网易云音乐、查看同步歌词、管理自己的歌单，也可以给本地音频批量匹配 LRC。Web 版使用 Vue 3、Pinia、Vite、Fastify 和 TypeScript。
 
-## Project Structure
+## 运行 Web 版
 
-```js
-│━ backEnd  //Node.js Backend Server
-│━ frontEnd  //Electron Base User Interface
-│━ README 
-┗━ License
+使用 Node.js 24（最低 22.12）和 pnpm 10.33.0。所有命令从仓库根目录执行。使用 Corepack 时可以把下文的 `pnpm` 换成 `corepack pnpm`。
+
+```sh
+corepack enable
+pnpm install --frozen-lockfile
+pnpm dev
 ```
 
-## License 
-MIT
+打开 Vite 输出的地址，通常是 `http://localhost:5173`。开发服务器把 `/api` 转发到 `127.0.0.1:3030`。不配置账号也能启动，曲库可用范围取决于上游。按 `/` 聚焦搜索框，支持搜索关键词或粘贴网易云歌手、专辑和歌单链接。
+
+## 账号与隐私
+
+| 功能 | 请求使用的账号 |
+| --- | --- |
+| 搜索、歌手、专辑、歌曲详情、歌词、播放和下载 | 优先使用服务端配置的曲库账号。未配置时使用当前用户，或匿名访问 |
+| 首页精选、浏览歌单和曲目 | 当前用户或匿名访问 |
+| 我的歌单、收藏、喜欢、每日推荐和最近播放 | 必须由用户扫码登录，服务端曲库账号不能代替用户 |
+
+曲库账号在服务启动时按以下顺序读取，修改后重启服务。
+
+1. 环境变量 `NCM_COOKIE` 中的完整 Cookie 字符串。
+2. `NCM_COOKIE_FILE` 指定的纯文本文件。建议使用服务用户独占可读的绝对路径，例如 `/etc/lyricfinder/catalog.cookie`。显式指定的文件缺失或为空时启动失败。
+3. 兼容旧配置。生产环境使用服务用户的 `~/.cookie`，开发环境使用进程工作目录下的 `cookies/cookie.txt`，通过工作区启动时即 `backEnd/cookies/cookie.txt`。
+
+不要把凭证写入仓库、前端、`VITE_*` 或构建产物。使用曲库账号意味着有权访问站点的人都能通过服务发起曲库请求。只在有权使用的范围内部署，按需在 HTTPS 反向代理上设置访问控制、限流和日志脱敏。媒体权限和可用音质由网易云音乐决定。
+
+个人账号在“账户”中扫码登录。浏览器只保存当前站点的 HttpOnly 会话标识，个人网易云凭证和资料保存在服务端进程内存中，最长 24 小时。二维码会话最长 3 分钟。退出、过期或重启会使个人会话失效。现阶段请用单进程运行，多实例需要先共享会话和临时文件存储。升级时会清理旧版浏览器里的 `cookie` 和 `profile`，用户需要重新扫码。
+
+- “歌单”区分自建与收藏。新建默认私密，可选公开。可以重命名、删除、添加和移除曲目。删除歌单或移除歌曲前需要确认。内置歌单只读，红心用于喜欢或取消喜欢。
+- 歌单每页 30 首。长歌单支持播放本页。桌面右键或手机点歌曲旁的“更多操作”，可选择下一首播放、添加到歌单或加入下载队列。
+- “工具 → 自动匹配歌词”需要支持 File System Access API 的桌面浏览器（如 Chrome 或 Edge）及 HTTPS 或 localhost。音频文件在浏览器本地解析，搜索时会发送标题（缺失时使用文件名）和歌手。请先核对候选再勾选写入，已有同名歌词会跳过。
+- 下载队列仅处理有下载权限的内容。选择目录时会跳过同名文件，取消目录选择即停止。没有目录选择 API 时使用浏览器下载。
+
+## 构建和验证
+
+| 命令 | 结果 |
+| --- | --- |
+| `pnpm build:web` | `frontEnd/static/` 静态页面，部署时需要同源 `/api` |
+| `pnpm build:api` | `backEnd/dist/src/` 服务端 JavaScript，需保留已安装的运行时依赖 |
+| `pnpm package:web` | `build/` 独立 Web 包，含前后端、生产依赖与许可证 |
+| `pnpm check:web` | 离线验证包内依赖、补丁、首页和健康接口 |
+| `pnpm typecheck`、`pnpm test` | 前后端类型检查及单元、接口测试 |
+| `pnpm test:e2e` | 离线模拟上游的 Chromium 测试，首次运行前执行 `pnpm exec playwright install chromium` |
+
+```sh
+pnpm package:web
+pnpm check:web
+NODE_ENV=production NCM_COOKIE_FILE=/etc/lyricfinder/catalog.cookie node build/src/index.js
+```
+
+生产包解压后在包目录中使用 `node src/index.js`。服务默认监听 `127.0.0.1:3030`，可用 `HOST`、`PORT` 修改。检查 `GET /api/health`。生产环境默认设置 Secure Cookie，建议通过 HTTPS 访问。仅本机 HTTP 调试可显式使用 `COOKIE_SECURE=false`。复制部署包时须保留依赖中的相对符号链接。
+
+详细说明见 [HTTP 接口](backEnd/docs/command.md)、[架构与部署](backEnd/docs/framework.md) 和 [前端设计](frontEnd/README.md)。目前交付 Web 版，桌面端仍在选型。
+
+## 许可
+
+项目代码采用 [MIT 许可证](License.txt)。音乐、歌词、图片等内容的权利归原权利人所有。

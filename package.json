@@ -1,0 +1,22 @@
+{
+  "name": "lyricfinder-workspace",
+  "private": true,
+  "packageManager": "pnpm@10.33.0",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "pnpm -r --parallel run dev",
+    "build": "pnpm -r --stream run build",
+    "build:web": "pnpm --filter lyricfinder run build",
+    "build:api": "pnpm --filter lyricfinderbackend run build",
+    "typecheck": "pnpm -r --stream run typecheck",
+    "test": "pnpm -r --stream run test",
+    "package:web": "pnpm run build && node scripts/package-web.mjs",
+    "test:e2e": "playwright test",
+    "check:web": "node scripts/check-web.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.62.1"
+  }
+}

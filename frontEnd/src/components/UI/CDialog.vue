@@ -1,10 +1,10 @@
 <template>
     <div id="mask" v-if="visible">
-        <div ref="bg" id="bg">
+        <div ref="bg" id="bg" class="glass">
             <div id="content">
                 <slot name="content"></slot>
             </div>
-            <div id="close" @click="handleClose"><box-icon color="var(--text-color-secondary)" size="20px" name="x"></box-icon></div>
+            <button id="close" type="button" aria-label="关闭" @click="handleClose"><box-icon color="var(--text-color-secondary)" size="20px" name="x"></box-icon></button>
         </div>
     </div>
 </template>
@@ -77,7 +77,7 @@ function handleClose() {
         height: 300px;
         max-width: 80%;
         border: 1px solid var(--bd-color);
-        background-color: var(--bg-color-elevated);
+        background-color: var(--glass-thick);
         border-radius: var(--radius-lg);
         box-shadow: var(--shadow-float);
         transform: translate(-50%,-50%);
@@ -103,6 +103,7 @@ function handleClose() {
         border-radius: 50%;
         transition: background var(--transition-fast);
     }
+    #close { background: none; border: none; }
     #close:hover {
         background: var(--bg-color-solid-hover);
     }

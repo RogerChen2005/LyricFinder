@@ -1,17 +1,19 @@
 <template>
-    <div id="cui-rmenu-cell-wrapper">
-        <div id="cui-rmenu-cell-icon"><slot name="icon"></slot></div>
+    <button type="button" class="cui-rmenu-cell-wrapper">
+        <div class="cui-rmenu-cell-icon"><slot name="icon"></slot></div>
         <slot></slot>
-    </div>
+    </button>
 </template>
 
 <style>
-#cui-rmenu-cell-wrapper {
+.cui-rmenu-cell-wrapper {
     display: flex;
     align-items: center;
     flex-direction: row;
-    width: auto;
-    height: 36px;
+    width: calc(100% - 4px);
+    border: none;
+    white-space: nowrap;
+    height: 42px;
     margin: 2px;
     border-radius: var(--radius-sm);
     transition: background var(--transition-fast);
@@ -21,10 +23,10 @@
     cursor: pointer;
     color: var(--text-color);
 }
-#cui-rmenu-cell-wrapper:hover {
+.cui-rmenu-cell-wrapper:hover {
     background-color: var(--bg-color-solid-hover);
 }
-#cui-rmenu-cell-icon {
+.cui-rmenu-cell-icon {
     width: 32px;
     height: 32px;
     display: flex;

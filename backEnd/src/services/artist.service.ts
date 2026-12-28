@@ -1,51 +1,20 @@
-import { FastifyReply } from 'fastify'
 import { artists, artist_album } from '@neteasecloudmusicapienhanced/api'
-import { artists_conv } from '../lib/artists'
+import { normalizeSong, type UpstreamSong } from '../lib/songs'
+import { albumSummary } from './search.service'
+import { ApiError } from '../session'
 
-export async function artist_info(reply: FastifyReply, query: Record<string, any>) {
-  try {
-    const result = await artists({ id: query.id, realIP: "116.25.146.177" })
-    const body = result.body as any
-    const artist = body.artist
-    const data: any[] = []
-    for (const i of body.hotSongs) {
-      data.push({
-        id: i.id,
-        title: i.name,
-        album: { name: i.al.name, id: i.al.id, cover: i.al.picUrl },
-        artists: artists_conv(i.ar),
-      })
-    }
-    reply.status(200)
-    return JSON.stringify({
-      info: {
-        name: artist.name,
-        id: artist.id,
-        pic: artist.picUrl,
-        description: artist.briefDesc,
-      },
-      songs: data,
-    })
-  } catch (e) {
-    console.log(e)
-    reply.status(500)
-    return ''
+export async function artistInfo(id: number, cookie: string) {
+  const { body } = await artists({ id, cookie })
+  const artist = body.artist as { name: string; id: number; picUrl: string; briefDesc?: string }
+  if (!artist) throw new ApiError(404, '未找到该歌手')
+  return {
+    info: { name: artist.name, id: artist.id, pic: artist.picUrl, description: artist.briefDesc ?? '' },
+    songs: ((body.hotSongs ?? []) as UpstreamSong[]).map(normalizeSong),
   }
 }
 
-export async function get_artist_album(reply: FastifyReply, query: Record<string, any>) {
-  const result = await artist_album({ id: query.id, offset: query.offset, limit: 30, realIP: "116.25.146.177" })
-  const body = result.body as any
-  const data: any[] = []
-  for (const i of body.hotAlbums) {
-    data.push({
-      id: i.id,
-      name: i.name,
-      cover_img: i.picUrl,
-      count: i.size,
-      artist: i.artist.name,
-    })
-  }
-  reply.status(200)
-  return JSON.stringify({ albums: data, count: body.artist.albumSize })
+export async function artistAlbums(id: number, cookie: string, offset = 0) {
+  const { body } = await artist_album({ id, offset, limit: 30, cookie })
+  const albums = ((body.hotAlbums ?? []) as Parameters<typeof albumSummary>[0][]).map(albumSummary)
+  return { albums, count: (body.artist as { albumSize?: number })?.albumSize ?? albums.length }
 }

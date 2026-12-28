@@ -3,11 +3,8 @@
 
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1.0">
+  <meta name="viewport" content="width=device-width,initial-scale=1.0,viewport-fit=cover">
   <link rel="icon" href="/favicon.ico">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <title>LyricFinder</title>
   <style>
     html {
@@ -23,7 +20,7 @@
       margin: 0;
       padding: 0;
       overflow: hidden;
-      font-family: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     }
 
     #__loader {
@@ -50,12 +47,12 @@
 
     #__logo {
       width: 50px;
-      margin-right: 40px;
+      margin-right: 16px;
     }
 
     #__title {
       color: black;
-      font-size: 50px;
+      font-size: clamp(26px, 7vw, 42px);
       display: flex;
       flex-direction: row;
       align-items: center;
@@ -111,7 +108,7 @@
   <div id="__loader">
     <div id="__title">
       <img id="__logo" src="/favicon.ico" />
-      <div>Lyric Finder</div>
+      <div>LyricFinder</div>
     </div>
     <div id="__ltrack">
       <div id="__lfill"></div>
@@ -120,8 +117,6 @@
       <span id="__status_text">Loading</span> <span id="__status_dot"></span>
     </div>
   </div>
-  <div id="app"></div>
-
   <script>
     (function () {
       const fill = document.getElementById('__lfill');
