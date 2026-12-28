@@ -10,25 +10,14 @@ import { song_download_url_v1, type SoundQualityType } from '../lib/netease'
 import { File, Picture, ByteVector, PictureType } from 'node-taglib-sharp'
 import { ApiError } from '../session'
 import type { Account } from '../lib/personal'
+import { fetchArtwork, mediaUrl } from '../lib/media'
 import { getSong } from './song.service'
 import type { SongRef } from '../types'
 
 const maxBytes = 256 * 1024 * 1024
 
-function mediaUrl(value: string) {
-  const url = new URL(value)
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.port ||
-      !/\.music\.(126\.net|163\.com)$/.test(url.hostname)) {
-    throw new ApiError(502, '不支持的媒体来源')
-  }
-  url.protocol = 'https:'
-  return url.href
-}
-
 async function getCover(url: string) {
-  const { data } = await axios.get<Buffer>(mediaUrl(url), {
-    responseType: 'arraybuffer', timeout: 8_000, maxRedirects: 0, maxContentLength: 8 * 1024 * 1024,
-  })
+  const data = await fetchArtwork(url)
   const picture = Picture.fromData(ByteVector.fromByteArray(data))
   picture.type = PictureType.FrontCover
   return picture

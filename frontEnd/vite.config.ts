@@ -5,12 +5,22 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 export default defineConfig({
+  worker: { format: 'es' },
+  // Avoid a dev-server reload when the first local export starts its worker.
+  optimizeDeps: { include: ['taglib-wasm'] },
   plugins: [
     vue(),
     mdPlugin(),
     {
-      name: 'font-and-icon-notices',
+      name: 'third-party-notices',
       generateBundle() {
+        for (const file of ['LICENSE', 'NOTICE', 'legal/COPYING.LGPL']) {
+          this.emitFile({
+            type: 'asset',
+            fileName: 'licenses/taglib-wasm/' + file,
+            source: readFileSync(new URL('./node_modules/taglib-wasm/' + file, import.meta.url)),
+          })
+        }
         for (const [pkg, name] of [['@lucide/vue', 'lucide'], ['@fontsource-variable/noto-sans-sc', 'noto-sans-sc']]) {
           this.emitFile({
             type: 'asset',

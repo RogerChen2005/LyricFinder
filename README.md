@@ -53,6 +53,7 @@ node build/src/index.js
 - 歌单每页 30 首。长歌单支持播放本页。桌面右键或手机点歌曲旁的“更多操作”，可选择下一首播放、添加到歌单或加入下载队列。
 - 点击悬浮播放器的封面进入播放页。手机上默认显示歌词，在上半区左滑看专辑封面，右滑回到歌词，也可点顶部按钮切换。浏览器会记住上次选择。
 - “工具 → 自动匹配歌词”需要支持 File System Access API 的桌面浏览器（如 Chrome 或 Edge）及 HTTPS 或 localhost。音频文件在浏览器本地解析，搜索时会发送标题（缺失时使用文件名）和歌手。请先核对候选再勾选写入，已有同名歌词会跳过。
+- “工具 → 单曲添加封面”支持 MP3、FLAC、M4A、WAV、OGG 和 Opus（单曲最大 256 MB）。选取 JPG 或 PNG 图片（最大 8 MB），或手动搜索专辑后选取封面。浏览器在本地写入并校验，导出带有“(封面)”后缀的副本。只有在线搜索和选择专辑时才请求关键词、专辑资料和图片，音频与本地图片不上传。
 - 下载队列仅处理有下载权限的内容。选择目录时会跳过同名文件，取消目录选择即停止。没有目录选择 API 时使用浏览器下载。
 
 ## 构建和验证
@@ -79,6 +80,8 @@ Linux 默认将程序部署到 `/opt/lyricfinder`，配置及凭证放在 `/etc/
 详细说明见 [HTTP 接口](backEnd/docs/command.md)、[架构与部署](backEnd/docs/framework.md) 和 [前端设计](frontEnd/README.md)。目前交付 Web 版，桌面端仍在选型。
 
 ## 致谢
+
+浏览器内的封面写入使用 [TagLib-Wasm](https://github.com/CharlesWiltgen/TagLib-Wasm)，构建产物包含独立的 WebAssembly 文件和 `static/licenses/taglib-wasm/` 下的许可说明。服务端下载时使用 [node-taglib-sharp](https://github.com/benrr101/node-taglib-sharp) 写入标签。
 
 LyricFinder 使用 [MFC-Creations/NeteaseCloudMusicApi](https://github.com/MFC-Creations/NeteaseCloudMusicApi) 的 [Node.js SDK](https://www.npmjs.com/package/@mf-creations/neteasecloudmusicapi) 接入扫码登录、搜索、歌单与歌词等功能。感谢该项目及其上游 [NeteaseCloudMusicApiEnhanced/api-enhanced](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced)、[Binaryify/NeteaseCloudMusicApi](https://github.com/Binaryify/NeteaseCloudMusicApi) 的作者和贡献者。
 
