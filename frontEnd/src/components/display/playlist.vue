@@ -7,7 +7,7 @@
       <main>
         <header>
           <img v-if="item.cover_img" :src="item.cover_img" alt="" />
-          <div v-else class="placeholder"><box-icon name="music" size="lg" color="var(--accent)" /></div>
+          <div v-else class="placeholder"><app-icon name="music" size="lg" color="var(--accent)" /></div>
           <div class="meta">
             <span>{{ item.special ? '内置歌单 · 只读' : item.owned ? '我创建的歌单' : '歌单' }}</span>
             <h1>{{ item.name }}</h1>
@@ -155,8 +155,8 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.playlist { display: flex; flex-direction: column; height: 100%; }
-main { flex: 1; overflow: auto; padding: 24px clamp(16px, 3vw, 36px); }
+.playlist { height: 100%; overflow: auto; box-sizing: border-box; padding-bottom: var(--scroll-tail); }
+main { padding: 24px clamp(16px, 3vw, 36px); }
 header { display: flex; align-items: center; flex-wrap: wrap; gap: 24px; margin-bottom: 24px; }
 header img, .placeholder {
   display: grid;
@@ -175,7 +175,7 @@ p { margin: 4px 0; font-size: 13px; line-height: 1.5; color: var(--text-color-se
 .description { max-height: 4.5em; overflow-y: auto; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .actions .el-button { margin: 0; }
-.el-pagination { align-self: center; padding: 12px 0; }
+.el-pagination { justify-content: center; padding: 12px 0; }
 @media (max-width: 620px) {
   main { padding: 18px 12px; }
   header { gap: 4px 14px; margin-bottom: 18px; display: grid; grid-template-columns: 84px minmax(0, 1fr); }

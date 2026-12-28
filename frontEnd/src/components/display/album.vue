@@ -1,6 +1,6 @@
 <template>
     <el-container class="container">
-        <el-main v-loading="loading" style="padding: 24px var(--inset); overflow: auto;">
+        <el-main v-loading="loading" style="padding: 24px var(--inset) var(--scroll-tail); overflow: auto;">
             <div class="detail-header">
                 <img v-if="detail.cover_img" alt="" class="detail-cover" :src="detail.cover_img" />
                 <div class="detail-meta">
@@ -8,7 +8,7 @@
                     <div class="detail-name">{{ detail.name }}</div>
                     <div class="detail-count">共 {{ detail.count }} 首</div>
                     <el-button @click="listen_all" type="primary" style="margin-top: 16px;">
-                        <box-icon name='add-to-queue' color="#fff" style="margin-right: 6px;"></box-icon>播放全部
+                        <app-icon name='add-to-queue' color="#fff" style="margin-right: 6px;"></app-icon>播放全部
                     </el-button>
                 </div>
             </div>

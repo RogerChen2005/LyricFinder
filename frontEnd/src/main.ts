@@ -1,12 +1,13 @@
+import '@fontsource-variable/noto-sans-sc'
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import { installElementPlus } from './element-plus'
-import BoxIcon from './components/BoxIcon'
+import AppIcon from './components/AppIcon'
 import router from './router'
 import App from './App.vue'
 import api from './utils/request'
 import { useSessionStore } from './stores/session'
-import { syncSystemTheme } from './services/theme.service.ts'
+import { setupTheme } from './services/theme.service.ts'
 
 declare const __loader: { set(pct: number): void; done(): void }
 
@@ -18,10 +19,10 @@ app.use(router)
 __loader.set(50)
 
 app.use(installElementPlus)
-app.component('box-icon', BoxIcon)
+app.component('app-icon', AppIcon)
 __loader.set(80)
 
-syncSystemTheme()
+setupTheme()
 
 async function mount() {
   const session = useSessionStore()

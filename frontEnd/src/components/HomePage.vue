@@ -19,7 +19,7 @@
           <div class="feature-label">{{ featured ? '精选歌单' : '本地音乐工具' }}</div>
           <h2>{{ featured?.name || '为本地音乐匹配歌词' }}</h2>
           <router-link class="glass feature-action" :to="featured ? { path: '/playlist', query: { id: featured.id } } : '/tools/FolderLyric'">
-            <box-icon :name="featured ? 'playlist' : 'music'" size="19px" />
+            <app-icon :name="featured ? 'playlist' : 'music'" size="19px" />
             {{ featured ? '查看歌单' : '打开歌词工具' }}
           </router-link>
         </div>
@@ -27,7 +27,7 @@
           <div class="record"></div>
           <div class="sleeve">
             <img v-if="featured?.cover_img" :src="featured.cover_img" alt="" />
-            <box-icon v-else name="music" type="solid" size="54%" color="white" />
+            <app-icon v-else name="music" size="54%" color="white" />
           </div>
         </div>
       </div>
@@ -39,7 +39,7 @@
         <header class="section-title">
           <h2>{{ section.title || (section.type === 'song' ? '推荐歌曲' : '推荐歌单') }}</h2>
           <el-button v-if="section.type === 'song'" type="primary" link @click="player.listen_all(section.items)">
-            <box-icon name="play" size="22px" />播放全部
+            <app-icon name="play" size="22px" />播放全部
           </el-button>
         </header>
         <SongTable v-if="section.type === 'song'" :list="section.items" />
@@ -110,7 +110,7 @@ watch([source, () => session.profile?.userid, refresh], async ([tab], _, cleanup
 </script>
 
 <style scoped>
-.discover { height: 100%; overflow: auto; padding: 26px var(--inset) 106px; box-sizing: border-box; }
+.discover { height: 100%; overflow: auto; padding: 26px var(--inset) var(--scroll-tail); box-sizing: border-box; }
 .feed { min-height: 230px; }
 .heading, .section-title { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
 .heading { margin-bottom: 22px; flex-wrap: wrap; }
@@ -150,16 +150,16 @@ h2 { font-size: 20px; }
   overflow: hidden;
   min-height: clamp(210px, 20vw, 282px);
   border-radius: 22px;
-  background: radial-gradient(ellipse at 75% 0, #a68cf0, transparent 65%), linear-gradient(125deg,#324381,#6a65ba 54%,#db9cbd);
+  background: linear-gradient(115deg, #323235, #181819);
   color: white;
   box-shadow: var(--shadow-md);
 }
-.wash { position: absolute; inset: -15%; width: 130%; height: 130%; object-fit: cover; filter: blur(34px) saturate(1.4); z-index: -2; }
+.wash { position: absolute; inset: -15%; width: 130%; height: 130%; object-fit: cover; filter: blur(36px) saturate(.68); z-index: -2; }
 .feature::before {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(95deg, #0c122dab 0%, #161a364a 64%, transparent);
+  background: linear-gradient(95deg, #090909c2 0%, #11111150 64%, transparent);
   z-index: -1;
 }
 .feature-copy { padding: 26px 4%; width: 51%; }
@@ -204,7 +204,7 @@ h2 { font-size: 20px; }
 .sleeve {
   border-radius: 7%;
   overflow: hidden;
-  background: linear-gradient(145deg, #53ccd8, #7773f8 50%, #f9aebc);
+  background: linear-gradient(145deg, #999, #454545 50%, #111);
   box-shadow: inset 0 1px 2px #fff8, 3px 1px 8px #0509233d;
 }
 .sleeve img { width: 100%; height: 100%; object-fit: cover; }
@@ -216,7 +216,7 @@ h2 { font-size: 20px; }
     conic-gradient(from 65deg,#141222, #353343 9%,#151521 19%,#484656 30%,#0f101a 45%,#282938 71%,#626075 80%,#171725 94%);
   box-shadow: inset 0 0 0 3px #171723;
 }
-.record::before { content: ''; width: 36%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(#151524 5%, #f1ece6 6%, #efa4b8 80%); }
+.record::before { content: ''; width: 36%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(#151524 5%, #f1ece6 6%, #cfcac3 80%); }
 .section-title { margin: 28px 0 16px; }
 .albums { display: grid; gap: 22px 18px; grid-template-columns: repeat(auto-fill, minmax(146px, 1fr)); }
 .albums a { font-size: 14px; color: var(--text-color); text-decoration: none; font-weight: 500; }
@@ -226,7 +226,7 @@ h2 { font-size: 20px; }
 .albums span { display: -webkit-box; margin-top: 9px; line-height: 1.5; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .status { text-align: center; font-size: 14px; color: var(--text-color-secondary); padding: 24px 0; }
 @media (max-width: 690px) {
-  .discover { padding-block: 18px 110px; }
+  .discover { padding-top: 18px; }
   h1 { font-size: 24px; }
   .heading { gap: 16px; margin-bottom: 18px; }
   .segments { width: 100%; }
@@ -239,11 +239,7 @@ h2 { font-size: 20px; }
   .albums { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  .feature-action { background: #21233d; }
-  .wash { display: none; }
-}
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  .feature-action { background: #373769; }
+  .feature-action { background: #29292b; }
   .wash { display: none; }
 }
 </style>

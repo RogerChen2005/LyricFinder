@@ -12,7 +12,7 @@
           <div class="tool-desc">{{ item.description }}</div>
         </div>
         <div class="tool-arrow">
-          <box-icon name="right-arrow-alt" color="var(--text-color-tertiary)"></box-icon>
+          <app-icon name="right-arrow-alt" color="var(--text-color-tertiary)"></app-icon>
         </div>
       </button>
     </div>
@@ -22,12 +22,35 @@
     </div>
 
     <div class="settings-list">
+      <div class="setting-item background-setting">
+        <div class="setting-info">
+          <div class="setting-name">背景颜色</div>
+          <div class="setting-desc">黑色渐变至所选颜色</div>
+        </div>
+        <div class="swatches" role="group" aria-label="背景颜色">
+          <button v-for="item in backgrounds" :key="item.color" type="button"
+            :aria-pressed="settings.background === item.color" @click="chooseBackground(item.color)">
+            <span class="swatch" :style="{ '--sample': item.color }"></span>{{ item.label }}
+          </button>
+          <label class="custom" :class="{ selected: custom }">
+            <span class="swatch" :style="{ '--sample': custom ? settings.background : '#777' }">
+              <app-icon name="edit" size="16px" color="white" />
+            </span>
+            自定义
+            <input type="color" aria-label="自定义背景颜色" :value="settings.background === 'system' ? backgrounds[0].color : settings.background"
+              @input="chooseBackground(($event.target as HTMLInputElement).value)" />
+          </label>
+          <button type="button" :aria-pressed="settings.background === 'system'" @click="chooseBackground('system')">
+            <span class="swatch system"></span>跟随系统
+          </button>
+        </div>
+      </div>
       <div class="setting-item">
         <div class="setting-info">
           <div class="setting-name">命名方式</div>
           <div class="setting-desc">调整文件命名顺序</div>
         </div>
-        <el-select @change="update" v-model="settings.mode" placeholder="选择" style="width: 180px;">
+        <el-select @change="update()" v-model="settings.mode" placeholder="选择" style="width: 180px;">
           <el-option v-for="item in options" :key="item.value" :label="item.label" :value="item.value" />
         </el-select>
       </div>
@@ -36,7 +59,7 @@
           <div class="setting-name">播放质量</div>
           <div class="setting-desc">选择播放时的音频质量</div>
         </div>
-        <el-select v-model="settings.quality" placeholder="请选择音质" @change="update" style="width: 180px;">
+        <el-select v-model="settings.quality" placeholder="请选择音质" @change="update()" style="width: 180px;">
           <el-option v-for="item in quality" :key="item.value" :label="item.label" :value="item.value" />
         </el-select>
       </div>
@@ -45,7 +68,7 @@
           <div class="setting-name">下载质量</div>
           <div class="setting-desc">选择下载时的音频质量</div>
         </div>
-        <el-select v-model="settings.level" placeholder="请选择音质" @change="update" style="width: 180px;">
+        <el-select v-model="settings.level" placeholder="请选择音质" @change="update()" style="width: 180px;">
           <el-option v-for="item in quality" :key="item.value" :label="item.label" :value="item.value" />
         </el-select>
       </div>
@@ -54,14 +77,14 @@
           <div class="setting-name">歌词下载</div>
           <div class="setting-desc">是否在下载时同时下载歌词</div>
         </div>
-        <el-switch @change="update" v-model="settings.lyric" />
+        <el-switch @change="update()" v-model="settings.lyric" />
       </div>
       <div v-if="settings.lyric" class="setting-item">
         <div class="setting-info">
           <div class="setting-name">翻译歌词</div>
           <div class="setting-desc">开启后存储的歌词将包含翻译</div>
         </div>
-        <el-switch @change="update" v-model="settings.tlyric" />
+        <el-switch @change="update()" v-model="settings.tlyric" />
       </div>
     </div>
   </div>
@@ -71,13 +94,21 @@
 import { ElSelect, ElOption, ElSwitch, ElMessage } from 'element-plus'
 import 'element-plus/es/components/select/style/css'
 import 'element-plus/es/components/switch/style/css'
-import { reactive } from 'vue'
+import { computed, reactive } from 'vue'
 import { useAppStore } from '@/stores'
-import type { AppSettings } from '@/stores'
+import { backgrounds, type AppSettings } from '@/stores/settings'
 
 const store = useAppStore()
 
 const settings = reactive<AppSettings>({ ...store.settings })
+
+const custom = computed(() => settings.background !== 'system' &&
+  !backgrounds.some(item => item.color === settings.background))
+
+function chooseBackground(color: string) {
+  settings.background = color
+  update(false)
+}
 
 const options = [
   { label: '歌手 - 歌名', value: 0 },
@@ -98,7 +129,7 @@ const quality = [
   { label: '超清母带', value: 'jymaster' }
 ]
 
-function update() {
+function update(notify = true) {
   store.settings = { ...settings }
   try {
     localStorage.setItem('settings', JSON.stringify(settings))
@@ -106,7 +137,7 @@ function update() {
     ElMessage.warning('浏览器禁止存储，设置仅在当前页面生效')
     return
   }
-  ElMessage({ message: '设置已更新', type: 'success' })
+  if (notify) ElMessage({ message: '设置已更新', type: 'success' })
 }
 
 function opentool(name: string) {
@@ -117,7 +148,7 @@ function opentool(name: string) {
 
 <style scoped>
 #tools {
-  padding: 28px var(--inset) 112px;
+  padding: 28px var(--inset) var(--scroll-tail);
   text-align: left;
   height: 100%;
   overflow: auto;
@@ -207,6 +238,37 @@ function opentool(name: string) {
   transition: background var(--transition-fast);
   gap: 12px;
 }
+
+.background-setting, .swatches { flex-wrap: wrap; }
+.swatches { display: flex; gap: 8px; }
+.swatches button, .custom {
+  position: relative;
+  border: 0;
+  background: none;
+  color: var(--text-color-secondary);
+  padding: 6px 3px;
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  font-size: 12px;
+  cursor: pointer;
+}
+.swatch {
+  width: 54px;
+  height: 34px;
+  border-radius: 9px;
+  border: 1px solid var(--bd-color-strong);
+  background: linear-gradient(125deg, color-mix(in srgb, var(--sample) 65%, #101010) 5%, #090909);
+  display: grid;
+  place-items: center;
+}
+.system { background: linear-gradient(120deg, #eee 49%, #252525 51%); }
+.swatches [aria-pressed=true] .swatch, .selected .swatch, .custom:focus-within .swatch {
+  outline: 2px solid var(--text-color);
+  outline-offset: 2px;
+}
+.custom input { cursor: pointer; position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+.swatches button:hover, .custom:hover { color: var(--text-color); }
 
 .setting-item:hover {
   background: var(--bg-color-solid-hover);

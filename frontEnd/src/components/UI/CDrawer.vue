@@ -1,118 +1,59 @@
 <template>
-    <div @click.self="handleClose" id="mask" v-if="visible">
-        <div ref="bg" id="bg" class="glass">
-            <div id="content">
-                <slot name="content"></slot>
-            </div>
-            <button id="close" type="button" aria-label="关闭播放列表" @click="handleClose"><box-icon color="var(--text-color-secondary)" size="20px" name="x"></box-icon></button>
-        </div>
-    </div>
+  <Transition name="slide" @enter="open" @after-leave="restoreFocus">
+    <dialog v-if="visible" class="queue-sheet" aria-label="播放列表"
+      @cancel.prevent="visible = false" @click.self="outside">
+      <div class="sheet-body">
+        <slot />
+      </div>
+    </dialog>
+  </Transition>
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+const visible = defineModel<boolean>('visible', { required: true })
+let trigger: HTMLElement | null
 
-defineProps<{
-    visible?: boolean
-}>()
+function open(el: Element) {
+  trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  const dialog = el as HTMLDialogElement
+  dialog.showModal()
+  dialog.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' })
+}
 
-const emit = defineEmits<{
-    'update:visible': [value: boolean]
-}>()
+function outside(event: MouseEvent) {
+  const rect = (event.currentTarget as HTMLDialogElement).getBoundingClientRect()
+  if (event.clientX < rect.left || event.clientX > rect.right ||
+      event.clientY < rect.top || event.clientY > rect.bottom) visible.value = false
+}
 
-const bg = ref<HTMLElement>()
-
-function handleClose() {
-    if (bg.value) bg.value.style.animation = 'cui-drawer-disappear .3s ease-in'
-    setTimeout(() => emit('update:visible', false), 300)
+function restoreFocus() {
+  trigger?.focus({ preventScroll: true })
+  trigger = null
 }
 </script>
 
-<style>
-    @keyframes cui-drawer-appear {
-        0%{
-            opacity: 0;
-            transform: translate(50%,-30%) scale(0.95);
-        }
-        100%{
-            opacity: 1;
-            transform: translate(0,-50%) scale(1);
-        }
-    }
-    @keyframes cui-drawer-disappear {
-        0%{
-            opacity: 1;
-            transform: translate(0,-50%) scale(1);
-        }
-        20%{
-            opacity: 1;
-            transform: translate(3%,-48%) scale(1.02);
-        }
-        100%{
-            opacity: 0;
-            transform: translate(50%,-30%) scale(0.95);
-        }
-    }
-    @keyframes cui-drawer-blur{
-        0%{
-            backdrop-filter:blur(0px);
-        }
-        100%{
-            backdrop-filter:blur(12px);
-        }
-    }
-</style>
-
 <style scoped>
-    #mask{
-        z-index: 2010;
-        position: absolute;
-        top:0;
-        left: 0;
-        width: 100%;
-        height: 100%;
-        backdrop-filter: blur(12px);
-        animation: cui-drawer-blur .4s;
-        background: rgba(0,0,0,0.15);
-    }
-    #bg{
-        z-index: 2002;
-        position: absolute;
-        width: 800px;
-        height: 80%;
-        max-width: calc(100% - 24px);
-        border: 1px solid var(--bd-color);
-        background-color: var(--glass-thick);
-        border-radius: var(--radius-lg);
-        box-shadow: var(--shadow-float);
-        transform: translate(0,-50%);
-        top: 50%;
-        right: 10px;
-        animation: cui-drawer-appear .4s cubic-bezier(0.16, 1, 0.3, 1);
-    }
-    #content{
-        padding: 24px;
-        height: calc(100% - 48px);
-    }
-    #close{
-        position: absolute;
-        right: 0;
-        top: 0;
-        margin: 12px;
-        cursor: pointer;
-        width: 32px;
-        height: 32px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        border-radius: 50%;
-        transition: background var(--transition-fast);
-    }
-    #close { background: none; border: none; }
-    #close:hover {
-        background: var(--bg-color-solid-hover);
-    }
-    @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-        #mask { animation: none; backdrop-filter: none; }
-    }
+.queue-sheet {
+  position: fixed;
+  inset: 0 0 0 auto;
+  margin: 0;
+  padding: 0;
+  width: min(440px, 100vw);
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  box-sizing: border-box;
+  color: white;
+  background: var(--queue-glass);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  border: 0;
+  border-left: 1px solid #ffffff24;
+  box-shadow: -18px 0 70px #0004;
+}
+.sheet-body { height: 100%; }
+.queue-sheet::backdrop { background: #0004; }
+.slide-enter-active, .slide-leave-active { transition: transform .32s cubic-bezier(.22,.78,.17,1); }
+.slide-leave-active { transition-duration: .22s; }
+.slide-enter-from, .slide-leave-to { transform: translateX(100%); }
 </style>

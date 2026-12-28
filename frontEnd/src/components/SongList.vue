@@ -24,7 +24,7 @@
         <div v-else class="cards">
           <router-link v-for="item in visible" :key="item.id" :to="{ path: '/playlist', query: { id: item.id } }" class="card">
             <img v-if="item.img_url" loading="lazy" :src="item.img_url" alt="" />
-            <div v-else class="placeholder"><box-icon name="music" color="var(--accent)" /></div>
+            <div v-else class="placeholder"><app-icon name="music" color="var(--accent)" /></div>
             <strong :title="item.list_name">{{ item.list_name }}</strong>
             <span>{{ item.count }} 首{{ item.special ? ' · 内置歌单' : '' }}</span>
           </router-link>
@@ -89,15 +89,14 @@ onUnmounted(() => pending?.abort())
 
 <style scoped>
 .library {
-  display: flex;
-  flex-direction: column;
+  overflow: auto;
   height: 100%;
   box-sizing: border-box;
-  padding: 24px clamp(16px, 3vw, 36px);
+  padding: 24px clamp(16px, 3vw, 36px) var(--scroll-tail);
 }
 header { display: flex; align-items: center; margin-bottom: 12px; }
 h1 { font-size: 21px; margin: 0 auto 0 0; }
-.library-content { flex: 1; overflow: auto; padding: 2px 2px 100px; }
+.library-content { padding: 2px; }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(146px, 1fr)); gap: 24px 18px; }
 .card { color: var(--text-color); text-decoration: none; min-width: 0; }
 .card:hover strong { color: var(--accent); }
@@ -121,7 +120,7 @@ h1 { font-size: 21px; margin: 0 auto 0 0; }
   text-overflow: ellipsis;
 }
 .card span { color: var(--text-color-secondary); font-size: 12px; }
-.el-pagination { align-self: center; padding: 12px 0; }
+.el-pagination { justify-content: center; padding: 12px 0; }
 @media (max-width: 620px) {
   header { flex-wrap: wrap; gap: 8px; }
   header h1 { font-size: 18px; }

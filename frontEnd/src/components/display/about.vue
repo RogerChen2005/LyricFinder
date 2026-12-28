@@ -58,7 +58,7 @@ import Post from '@/md/about.md'
     align-items: center;
     overflow: auto;
     box-sizing: border-box;
-    padding: 0 var(--inset);
+    padding: 0 var(--inset) var(--scroll-tail);
 }
 @media (max-width: 620px) {
     #post { padding: 16px; }

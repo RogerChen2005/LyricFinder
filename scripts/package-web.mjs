@@ -6,7 +6,10 @@ import { resolve } from 'node:path'
 const stage = mkdtempSync(resolve('.package-web-'))
 try {
   execFileSync(process.execPath, [
-    process.env.npm_execpath, '--filter', 'lyricfinderbackend', '--prod', '--offline', 'deploy', stage,
+    process.env.npm_execpath, '--filter', 'lyricfinderbackend', '--prod', '--offline',
+    // Windows junctions point to the absolute staging path and break on rename.
+    ...(process.platform === 'win32' ? ['--config.node-linker=hoisted'] : []),
+    'deploy', stage,
   ], { stdio: 'inherit' })
 
   // Keep the paths expected by the existing systemd service.

@@ -1,10 +1,26 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import mdPlugin from './src/vite-plugin-md'
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 export default defineConfig({
-  plugins: [vue(), mdPlugin()],
+  plugins: [
+    vue(),
+    mdPlugin(),
+    {
+      name: 'font-and-icon-notices',
+      generateBundle() {
+        for (const [pkg, name] of [['@lucide/vue', 'lucide'], ['@fontsource-variable/noto-sans-sc', 'noto-sans-sc']]) {
+          this.emitFile({
+            type: 'asset',
+            fileName: 'licenses/' + name + '.txt',
+            source: readFileSync(new URL('./node_modules/' + pkg + '/LICENSE', import.meta.url)),
+          })
+        }
+      },
+    },
+  ],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url))
