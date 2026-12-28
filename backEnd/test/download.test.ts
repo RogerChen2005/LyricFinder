@@ -65,6 +65,13 @@ const take = (fileId: string, account = 1) => post('/api/file', { fileId }, acco
 const expectClean = () => vi.waitFor(async () => expect(await readdir(root)).toEqual([]))
 
 describe('download tickets', () => {
+  it.each([[0, ''], [1, 'personal-1'], [2, 'personal-2']] as const)(
+    'separates audio and metadata credentials for user %s', async (account, cookie) => {
+      expect((await prepare(7, account)).statusCode).toBe(200)
+      expect(sdk.song_download_url_v1).toHaveBeenCalledWith(expect.objectContaining({ cookie: 'catalog' }))
+      expect(sdk.song_detail).toHaveBeenCalledWith({ ids: '7', cookie })
+    })
+
   it('isolates concurrent same-name jobs and deletes each file after its single use', async () => {
     const [first, second] = await Promise.all([prepare(7), prepare(8)])
     for (const result of [first, second]) {

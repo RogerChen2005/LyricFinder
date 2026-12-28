@@ -2,7 +2,7 @@
   <div id="tools" class="container">
     <div class="page-header">
       <h1 class="title">工具</h1>
-      <p class="subtitle">批量处理工具与应用设置</p>
+      <p class="subtitle">本地音乐工具与应用设置</p>
     </div>
 
     <div class="tool-grid">
@@ -116,6 +116,8 @@ const options = [
 ]
 
 const tools = [
+  { name: '单曲添加封面', description: '选择本地图片或搜索专辑封面，在浏览器内写入并另存副本', target: 'FolderCover' },
+  { name: '批量添加封面', description: '按专辑和歌手匹配，核对后备份并替换，默认跳过已有封面', target: 'BatchCover' },
   { name: '自动匹配歌词', description: '按标题、歌手和专辑匹配，预览后写入，保留已有歌词', target: 'FolderLyric' }
 ]
 

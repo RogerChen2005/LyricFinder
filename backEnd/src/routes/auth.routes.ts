@@ -9,7 +9,7 @@ export default async function authRoutes(app: FastifyInstance) {
 
   app.get('/api/auth/session', async (request): Promise<SessionStatus> => ({
     profile: currentUser(request)?.profile ?? null,
-    serverConfigured: Boolean(app.accounts.catalog),
+    serverConfigured: Boolean(app.accounts.audioCookie),
   }))
 
   app.post('/api/auth/qr', noParams, async (request, reply) => {

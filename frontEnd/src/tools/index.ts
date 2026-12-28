@@ -1,10 +1,10 @@
 import type { Component } from 'vue'
-import FolderLyric from './FolderLyric.vue'
-import FolderCover from './FolderCover.vue'
+import { defineAsyncComponent } from 'vue'
 
 const tools: Record<string, Component> = {
-  FolderLyric,
-  FolderCover
+  FolderLyric: defineAsyncComponent(() => import('./FolderLyric.vue')),
+  FolderCover: defineAsyncComponent(() => import('./FolderCover.vue')),
+  BatchCover: defineAsyncComponent(() => import('./BatchCover.vue')),
 }
 
 export default tools

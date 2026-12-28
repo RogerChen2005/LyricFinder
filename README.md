@@ -18,11 +18,11 @@ pnpm dev
 
 同一个构建包可以用于本地应用和服务端。启动后端时设置环境变量 `LYRICFINDER_TARGET`，切换目标或更新凭证后重启后端即可。
 
-| 部署目标 | 曲库请求使用的账号 |
+| 部署目标 | 获取播放和下载音频地址时使用的账号 |
 | --- | --- |
 | `local` | 扫码后使用当前会话的个人账号。未登录或退出后匿名访问。忽略所有服务端曲库凭证，即使设置了 `NODE_ENV=production` |
 | `server` | 使用 `NCM_COOKIE` 或 `NCM_COOKIE_FILE` 指定的曲库账号。缺少凭证时启动报错 |
-| 未设置 | 保留旧行为，优先使用已配置的曲库账号，其次使用当前个人账号，最后匿名访问 |
+| 未设置 | 优先使用已配置的服务端账号，其次使用当前个人账号，最后匿名访问 |
 
 构建完成后，在仓库根目录用 PowerShell 启动本地应用。
 
@@ -35,8 +35,8 @@ node build/src/index.js
 
 | 功能 | 请求使用的账号 |
 | --- | --- |
-| 搜索、歌手、专辑、歌曲详情、歌词、播放和下载 | 按上表选择曲库账号 |
-| 首页精选、浏览歌单和曲目 | 当前用户或匿名访问 |
+| 获取播放、下载音频地址 | 按上表选择账号 |
+| 搜索、歌手、专辑、歌词、歌曲详情（包括下载时读取标签和封面）、首页精选、浏览歌单和曲目 | 当前用户或匿名访问 |
 | 我的歌单、收藏、喜欢、每日推荐和最近播放 | 必须由用户扫码登录，服务端曲库账号不能代替用户 |
 
 服务端曲库凭证按以下顺序读取。
@@ -45,7 +45,7 @@ node build/src/index.js
 2. `NCM_COOKIE_FILE` 指定的纯文本文件。建议使用服务用户独占可读的绝对路径，例如 `/etc/lyricfinder/catalog.cookie`。显式指定的文件缺失或为空时启动失败。
 3. 仅在未设置 `LYRICFINDER_TARGET` 时兼容旧配置。生产环境使用服务用户的 `~/.cookie`，开发环境使用进程工作目录下的 `cookies/cookie.txt`，通过工作区启动时即 `backEnd/cookies/cookie.txt`。
 
-不要把凭证写入仓库、前端、`VITE_*` 或构建产物。使用曲库账号意味着有权访问站点的人都能通过服务发起曲库请求。只在有权使用的范围内部署，按需在 HTTPS 反向代理上设置访问控制、限流和日志脱敏。媒体权限和可用音质由网易云音乐决定。
+不要把凭证写入仓库、前端、`VITE_*` 或构建产物。配置服务端账号后，访客也能通过服务请求音频地址。只在有权使用的范围内部署，按需在 HTTPS 反向代理上设置访问控制、限流和日志脱敏。媒体权限和可用音质由网易云音乐决定。
 
 个人账号在“账户”中扫码登录。浏览器只保存当前站点的 HttpOnly 会话标识，个人网易云凭证和资料保存在服务端进程内存中，最长 24 小时。二维码会话最长 3 分钟。退出、过期或重启会使个人会话失效。现阶段请用单进程运行，多实例需要先共享会话和临时文件存储。升级时会清理旧版浏览器里的 `cookie` 和 `profile`，用户需要重新扫码。
 
@@ -53,6 +53,9 @@ node build/src/index.js
 - 歌单每页 30 首。长歌单支持播放本页。桌面右键或手机点歌曲旁的“更多操作”，可选择下一首播放、添加到歌单或加入下载队列。
 - 点击悬浮播放器的封面进入播放页。手机上默认显示歌词，在上半区左滑看专辑封面，右滑回到歌词，也可点顶部按钮切换。浏览器会记住上次选择。
 - “工具 → 自动匹配歌词”需要支持 File System Access API 的桌面浏览器（如 Chrome 或 Edge）及 HTTPS 或 localhost。音频文件在浏览器本地解析，搜索时会发送标题（缺失时使用文件名）和歌手。请先核对候选再勾选写入，已有同名歌词会跳过。
+- “工具 → 单曲添加封面”支持 MP3、FLAC、M4A、WAV、OGG 和 Opus（单曲最大 256 MB）。选取 JPG 或 PNG 图片（最大 8 MB），或手动搜索专辑后选取封面。浏览器在本地写入并校验，导出带有“(封面)”后缀的副本。只有在线搜索和选择专辑时才请求关键词、专辑资料和图片，音频与本地图片不上传。
+- “工具 → 批量添加封面”使用与歌词工具相同的文件夹权限和上述音频格式。仅扫描当前目录，默认跳过已有封面的歌曲。按专辑名和专辑歌手（缺失时用歌曲歌手）分组搜索，只有唯一匹配才会预选。可以放大封面、手动更换匹配并按歌曲勾选。
+- **批量写入会替换原文件。** 确认后，在所选目录的 `LyricFinder-备份-…` 子文件夹中备份全部勾选的原文件。逐字节校验通过后再逐首写入。任何一首备份失败，整批停止。写入阶段停止或失败时，已经替换的歌曲不会自动回滚。需要恢复时，从本次备份目录复制同名文件到原位置。
 - 下载队列仅处理有下载权限的内容。选择目录时会跳过同名文件，取消目录选择即停止。没有目录选择 API 时使用浏览器下载。
 
 ## 构建和验证
@@ -79,6 +82,8 @@ Linux 默认将程序部署到 `/opt/lyricfinder`，配置及凭证放在 `/etc/
 详细说明见 [HTTP 接口](backEnd/docs/command.md)、[架构与部署](backEnd/docs/framework.md) 和 [前端设计](frontEnd/README.md)。目前交付 Web 版，桌面端仍在选型。
 
 ## 致谢
+
+浏览器内的封面写入使用 [TagLib-Wasm](https://github.com/CharlesWiltgen/TagLib-Wasm)，构建产物包含独立的 WebAssembly 文件和 `static/licenses/taglib-wasm/` 下的许可说明。服务端下载时使用 [node-taglib-sharp](https://github.com/benrr101/node-taglib-sharp) 写入标签。
 
 LyricFinder 使用 [MFC-Creations/NeteaseCloudMusicApi](https://github.com/MFC-Creations/NeteaseCloudMusicApi) 的 [Node.js SDK](https://www.npmjs.com/package/@mf-creations/neteasecloudmusicapi) 接入扫码登录、搜索、歌单与歌词等功能。感谢该项目及其上游 [NeteaseCloudMusicApiEnhanced/api-enhanced](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced)、[Binaryify/NeteaseCloudMusicApi](https://github.com/Binaryify/NeteaseCloudMusicApi) 的作者和贡献者。
 

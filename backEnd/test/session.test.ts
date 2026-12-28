@@ -5,6 +5,7 @@ import { loadServerCookie } from '../src/config'
 const sdk = vi.hoisted(() => ({
   login_qr_key: vi.fn(), login_qr_create: vi.fn(), login_qr_check: vi.fn(), user_account: vi.fn(),
   search: vi.fn(), song_url_v1: vi.fn(), song_detail: vi.fn(), lyric: vi.fn(), recommend_songs: vi.fn(),
+  artists: vi.fn(), artist_album: vi.fn(), album: vi.fn(),
   record_recent_song: vi.fn(), homepage_block_page: vi.fn(), playlist_create: vi.fn(), like: vi.fn(), playlist_subscribe: vi.fn(),
 }))
 vi.mock('../src/lib/netease', () => sdk)
@@ -60,6 +61,9 @@ it('uses the current login for local catalog requests and returns to guest acces
   const second = await login()
   expect(await detail(first)).toBe('private-value')
   expect(await detail(second)).toBe('other-value')
+  sdk.song_url_v1.mockResolvedValue(ok({ data: [{ url: 'fixture', type: 'mp3' }] }))
+  await post('song/url', first, { id: 7 })
+  expect(sdk.song_url_v1.mock.lastCall![0].cookie).toBe('private-value')
   expect(await detail()).toBe('')
   await post('auth/logout', first)
   expect(await detail(first)).toBe('')
@@ -116,7 +120,7 @@ describe('server sessions', () => {
     expect(app.accounts.sessions.size).toBe(0)
   })
 
-  it('keeps private lists separate from catalog searches and media requests', async () => {
+  it('uses the server credential only for the audio URL, including when browsing anonymously', async () => {
     const cookies = await login()
     sdk.search.mockResolvedValue(ok({ result: { songs: [song], songCount: 1 } }))
     sdk.song_detail.mockResolvedValue(ok({ songs: [song] }))
@@ -126,11 +130,21 @@ describe('server sessions', () => {
     sdk.record_recent_song.mockResolvedValue(ok({ data: { list: [{ data: song }, {}] } }))
     expect((await post('search/song', cookies, { key: 'fixture', offset: 0 })).json().songs[0].title).toBe('Fixture')
     expect((await post('song/detail', cookies, { id: 7 })).json().id).toBe(7)
-    expect(sdk.song_detail).toHaveBeenCalledWith({ ids: '7', cookie: 'catalog-value' })
+    expect(sdk.song_detail).toHaveBeenCalledWith({ ids: '7', cookie: 'private-value' })
     expect((await post('song/url', cookies, { id: 7 })).body).not.toContain('hidden')
     await post('song/lyric', cookies, { id: 7 })
-    for (const method of [sdk.search, sdk.song_url_v1, sdk.lyric]) {
-      expect(method).toHaveBeenCalledWith(expect.objectContaining({ cookie: 'catalog-value' }))
+    sdk.album.mockResolvedValue(ok({ album: song.al }))
+    sdk.artists.mockResolvedValue(ok({ artist: song.ar[0] }))
+    sdk.artist_album.mockResolvedValue(ok({ hotAlbums: [] }))
+    for (const [session, expected] of [[cookies, 'private-value'], [{}, '']] as const) {
+      for (const route of ['album', 'artist/info', 'artist/album', 'song/lyric', 'song/detail', 'song/url']) {
+        expect((await post(route, session, { id: 7 })).statusCode).toBe(200)
+      }
+      await post('search/album', session, { key: 'Fixture' })
+      for (const method of [sdk.search, sdk.lyric, sdk.song_detail, sdk.album, sdk.artists, sdk.artist_album]) {
+        expect(method.mock.lastCall![0].cookie).toBe(expected)
+      }
+      expect(sdk.song_url_v1.mock.lastCall![0].cookie).toBe('catalog-value')
     }
     for (const source of ['daily', 'recent']) {
       expect((await post('discover/' + source, cookies)).json().songs).toHaveLength(1)
@@ -163,8 +177,8 @@ describe('server sessions', () => {
 
   it('keeps the personal session when only the catalog credential expires', async () => {
     const cookies = await login()
-    sdk.search.mockRejectedValueOnce({ status: 401, body: { code: 401 } })
-    expect((await post('search/song', cookies, { key: 'fixture' })).statusCode).toBe(502)
+    sdk.song_url_v1.mockRejectedValueOnce({ status: 401, body: { code: 401 } })
+    expect((await post('song/url', cookies, { id: 7 })).statusCode).toBe(502)
     expect((await status(cookies)).json().profile.userid).toBe(8)
   })
 

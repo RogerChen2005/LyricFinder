@@ -84,6 +84,9 @@ importers:
       pinia:
         specifier: ^2.3.0
         version: 2.3.1(typescript@5.9.3)(vue@3.5.35(typescript@5.9.3))
+      taglib-wasm:
+        specifier: 3.0.3
+        version: 3.0.3(typescript@5.9.3)
       vue:
         specifier: ^3.5.0
         version: 3.5.35(typescript@5.9.3)
@@ -556,6 +559,10 @@ packages:
     resolution: {integrity: sha512-4tVB29X0c3DXE3zd0RlnHNZJAm7Uo2kdMVMuDrSIoaYysjriGZUjGZTubC7FbwP29xkAz8UacpLpsrM8aqPfkw==}
     engines: {node: '>=22'}
     hasBin: true
+
+  '@msgpack/msgpack@3.1.3':
+    resolution: {integrity: sha512-47XIizs9XZXvuJgoaJUIE2lFoID8ugvc0jzSHP+Ptfk8nTbnR8g788wv48N03Kx0UkAv559HWRQ3yzOgzlRNUA==}
+    engines: {node: '>= 18'}
 
   '@napi-rs/wasm-runtime@1.1.4':
     resolution: {integrity: sha512-3NQNNgA1YSlJb/kMH1ildASP9HW7/7kYnRI2szWJaofaS1hWmbGI4H+d3+22aGzXXN9IJ+n+GiFVcGipJP18ow==}
@@ -2384,6 +2391,15 @@ packages:
   symbol-tree@3.2.4:
     resolution: {integrity: sha512-9QNk5KwDF+Bvz+PyObkmSYjI5ksVUYtjW7AU22r2NKcfLJcXp96hkDWU3+XndOsUb+AQ9QhfzfCT2O+CNWT5Tw==}
 
+  taglib-wasm@3.0.3:
+    resolution: {integrity: sha512-5G3tod/CZapE0TDArfSZ1qybP1+gudfYy5wZLXhInm+jrljMVn2AZMRkrwAlusyLTcPuX36T0i6sx3o4I5st2Q==}
+    engines: {node: ^20.16.0 || >=22.3.0}
+    peerDependencies:
+      typescript: '>=4.5.0'
+    peerDependenciesMeta:
+      typescript:
+        optional: true
+
   thread-stream@3.1.0:
     resolution: {integrity: sha512-OqyPZ9u96VohAyMfJykzmivOrY2wfMSf3C5TtFJVgN+Hm6aj+voFhlK+kZEIv2FBh1X6Xp3DlnCOfEQ3B2J86A==}
 
@@ -3080,6 +3096,8 @@ snapshots:
       - debug
       - supports-color
       - utf-8-validate
+
+  '@msgpack/msgpack@3.1.3': {}
 
   '@napi-rs/wasm-runtime@1.1.4(@emnapi/core@1.10.0)(@emnapi/runtime@1.10.0)':
     dependencies:
@@ -5004,6 +5022,12 @@ snapshots:
       has-flag: 3.0.0
 
   symbol-tree@3.2.4: {}
+
+  taglib-wasm@3.0.3(typescript@5.9.3):
+    dependencies:
+      '@msgpack/msgpack': 3.1.3
+    optionalDependencies:
+      typescript: 5.9.3
 
   thread-stream@3.1.0:
     dependencies:

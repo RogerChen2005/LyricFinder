@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox'
 import { Type } from '@sinclair/typebox'
 import { Downloads } from '../services/download.service'
-import { catalogCookie, currentUser } from '../session'
+import { audioCookie, currentUser } from '../session'
 import { object, id, level } from '../schema'
 
 export default async function downloadRoutes(server: FastifyInstance) {
@@ -14,7 +14,7 @@ export default async function downloadRoutes(server: FastifyInstance) {
     options: object({ level, mode: Type.Integer({ minimum: 0, maximum: 1 }) }),
   })
   app.post('/api/download/music', { schema: { body } }, req =>
-    downloads.prepare(req.body.query.id, req.body.options, catalogCookie(req), currentUser(req)?.userId))
+    downloads.prepare(req.body.query.id, req.body.options, audioCookie(req), currentUser(req)))
 
   app.post('/api/file', { schema: { body: object({ fileId: Type.String({ format: 'uuid' }) }) } },
     async (req, reply) => {
