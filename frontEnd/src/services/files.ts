@@ -1,4 +1,5 @@
-type Picker = (options: { mode: 'readwrite' }) => Promise<FileSystemDirectoryHandle>
+type Picker = (options: { mode: 'read' | 'readwrite' }) => Promise<FileSystemDirectoryHandle>
+export const coverExtensions = '.mp3,.flac,.m4a,.wav,.ogg,.opus'
 
 export function canPickDirectory() {
   return typeof (window as Window & { showDirectoryPicker?: Picker }).showDirectoryPicker === 'function'
@@ -6,8 +7,8 @@ export function canPickDirectory() {
 
 // A missing API supports browser download fallback. Cancellation must propagate
 // to the caller so a cancelled picker never starts browser downloads.
-export function pickDirectory() {
-  return (window as Window & { showDirectoryPicker?: Picker }).showDirectoryPicker?.({ mode: 'readwrite' })
+export function pickDirectory(mode: 'read' | 'readwrite' = 'readwrite') {
+  return (window as Window & { showDirectoryPicker?: Picker }).showDirectoryPicker?.({ mode })
 }
 
 export function isCancelled(error: unknown) {

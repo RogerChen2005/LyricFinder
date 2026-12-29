@@ -1,9 +1,10 @@
 import { parseBlob, selectCover } from 'music-metadata'
 import type { SearchAlbum } from '../../../shared/contracts'
 import api from '@/utils/request'
+import { coverExtensions } from '@/services/files'
 
 const MiB = 1024 * 1024
-export const audioExtensions = '.mp3,.flac,.m4a,.wav,.ogg,.opus'
+export const audioExtensions = coverExtensions
 
 export async function readTrack(file: File, preview = true) {
   const dot = file.name.lastIndexOf('.')

@@ -1,0 +1,530 @@
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { expect, test, type Page } from '@playwright/test'
+
+// Ten seconds of 8 kHz PCM silence with RIFF INFO tags, independent of the filename.
+function silence(title: string, artist = 'Studio') {
+  function chunk(name: string, data: Buffer) {
+    const bytes = Buffer.alloc(8 + data.length + data.length % 2)
+    bytes.write(name)
+    bytes.writeUInt32LE(data.length, 4)
+    data.copy(bytes, 8)
+    return bytes
+  }
+  const format = Buffer.alloc(16)
+  format.writeUInt16LE(1)
+  format.writeUInt16LE(1, 2)
+  format.writeUInt32LE(8000, 4)
+  format.writeUInt32LE(16000, 8)
+  format.writeUInt16LE(2, 12)
+  format.writeUInt16LE(16, 14)
+  const info = Buffer.concat([
+    Buffer.from('INFO'), chunk('INAM', Buffer.from(title + '\0')),
+    chunk('IART', Buffer.from(artist + '\0')), chunk('IPRD', Buffer.from('Field Notes\0')),
+  ])
+  return chunk('RIFF', Buffer.concat([
+    Buffer.from('WAVE'), chunk('fmt ', format), chunk('LIST', info), chunk('data', Buffer.alloc(160000)),
+  ]))
+}
+
+async function blockOnlineMusic(page: Page, baseURL: string) {
+  const unexpected: string[] = []
+  await page.route('**/*', route => {
+    const req = route.request()
+    const { origin, pathname } = new URL(req.url())
+    if (origin === new URL(baseURL).origin && req.method() === 'GET') {
+      if (pathname === '/api/auth/session') return route.fulfill({ json: { profile: null, serverConfigured: true } })
+      if (!pathname.startsWith('/api/')) return route.continue()
+    }
+    unexpected.push(req.method() + ' ' + pathname)
+    return route.abort()
+  })
+  return unexpected
+}
+
+async function importFolder(page: Page) {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'showDirectoryPicker', { value: async (options?: { mode?: string }) => {
+      sessionStorage.setItem('pickerMode', options?.mode ?? 'read')
+      sessionStorage.setItem('pickerCalls', String(Number(sessionStorage.getItem('pickerCalls')) + 1))
+      return (await navigator.storage.getDirectory()).getDirectoryHandle('Recordings')
+    } })
+  })
+  await page.goto('/#/local')
+  await page.evaluate(async ([a, b]) => {
+    const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('Recordings', { create: true })
+    const sub = await root.getDirectoryHandle('Part 1', { create: true })
+    async function save(dir: FileSystemDirectoryHandle, name: string, data: string | Blob) {
+      const stream = await (await dir.getFileHandle(name, { create: true })).createWritable()
+      await stream.write(data)
+      await stream.close()
+    }
+    const wav = (encoded: string) => new Blob([Uint8Array.from(atob(encoded), c => c.charCodeAt(0))])
+    await save(root, 'demo.wav', wav(a))
+    await save(sub, 'demo.wav', wav(b))
+    await save(sub, 'demo.lrc', '[00:00.00]第一条本地字幕\n[00:04.00]第二条本地字幕')
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 32
+    await save(sub, 'cover.png', await new Promise<Blob>(resolve => canvas.toBlob(blob => resolve(blob!))))
+  }, [silence('First').toString('base64'), silence('Second', 'Recorder').toString('base64')])
+
+  await page.getByRole('button', { name: '添加文件夹', exact: true }).click()
+  await expect(page.getByTestId('local-track')).toHaveCount(2)
+  expect(await page.evaluate(() => sessionStorage.getItem('pickerMode'))).toBe('read')
+}
+
+async function recordings(page: Page) {
+  const files = await page.evaluate(async () => {
+    const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('Recordings')
+    const result: Record<string, string> = {}
+    async function visit(dir: FileSystemDirectoryHandle, prefix: string) {
+      for await (const entry of dir.values()) {
+        const path = prefix + entry.name
+        if (entry.kind === 'directory') await visit(entry as FileSystemDirectoryHandle, path + '/')
+        else {
+          const file = await (entry as FileSystemFileHandle).getFile()
+          result[path] = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader()
+            reader.onload = () => resolve(String(reader.result).split(',')[1])
+            reader.onerror = () => reject(reader.error)
+            reader.readAsDataURL(file)
+          })
+        }
+      }
+    }
+    await visit(root, '')
+    return result
+  })
+  return Object.fromEntries(Object.entries(files).map(([path, bytes]) => [path, Buffer.from(bytes, 'base64')]))
+}
+
+test('protects saved favorites from stale writes in another tab', async ({ page, baseURL }) => {
+  await blockOnlineMusic(page, baseURL!)
+  await importFolder(page)
+  const other = await page.context().newPage()
+  await blockOnlineMusic(other, baseURL!)
+  await other.goto('/#/local')
+  await expect(other.getByTestId('local-track')).toHaveCount(2)
+  await page.getByRole('button', { name: '收藏 First', exact: true }).click()
+  await page.reload()
+  await expect(page.getByRole('button', { name: '取消收藏 First' })).toBeVisible()
+  await other.getByRole('button', { name: '收藏 Second', exact: true }).click()
+  await expect(other.getByText(/另一标签页已更新/)).toBeVisible()
+  await other.reload()
+  await expect(other.getByRole('button', { name: '取消收藏 First' })).toBeVisible()
+})
+
+test('indexes read-only folders, restores handles, plays local lyrics, rescans and forgets without deleting', async ({ page, baseURL }) => {
+  const unexpected = await blockOnlineMusic(page, baseURL!)
+  await importFolder(page)
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const tracks = page.getByTestId('local-track')
+  const search = page.getByLabel('搜索本地音乐')
+  await search.fill('recorder')
+  await expect(tracks).toHaveCount(1)
+  await expect(tracks).toContainText('Second')
+  await tracks.getByRole('button', { name: '收藏 Second', exact: true }).click()
+  await search.clear()
+  await expect(tracks).toHaveCount(2)
+  await page.reload()
+  await expect(tracks).toHaveCount(2)
+  await expect(tracks.getByRole('button', { name: '取消收藏 Second' })).toBeVisible()
+  expect(await page.evaluate(() => sessionStorage.getItem('pickerCalls'))).toBe('1')
+
+  await button('播放 Second').click()
+  const player = page.locator('#player')
+  await expect(page.locator('audio')).toHaveAttribute('src', /^blob:/)
+  await player.getByRole('button', { name: '暂停', exact: true }).click()
+  await expect(player.locator('#album-cover img')).toHaveAttribute('src', /^blob:/)
+  await expect(player.getByRole('slider', { name: '播放进度' })).toHaveAttribute('max', '10')
+  await player.getByRole('button', { name: '打开歌词' }).click()
+  const full = page.getByRole('dialog', { name: '正在播放' })
+  await expect(full.locator('.current-lyric')).toHaveText('第一条本地字幕')
+  await full.getByRole('slider', { name: '播放进度' }).fill('5')
+  await expect(full.locator('.current-lyric')).toHaveText('第二条本地字幕')
+  await page.keyboard.press('Escape')
+  await expect(full).toHaveCount(0)
+
+  await page.evaluate(async encoded => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('Recordings')
+    await dir.removeEntry('demo.wav')
+    const out = await (await dir.getFileHandle('added.wav', { create: true })).createWritable()
+    await out.write(Uint8Array.from(atob(encoded), c => c.charCodeAt(0)))
+    await out.close()
+  }, silence('Third').toString('base64'))
+  await button('管理文件夹').click()
+  await button('重新扫描 Recordings').click()
+  await expect(tracks.filter({ hasText: 'Third' })).toHaveCount(1)
+  await expect(tracks.filter({ hasText: 'First' })).toHaveCount(0)
+  await expect(tracks).toHaveCount(2)
+  await expect(player).toContainText('Second')
+  await button('移除 Recordings').click()
+  await button('确认移除').click()
+  await expect(tracks).toHaveCount(0)
+  await expect(player).toContainText('未播放歌曲')
+  await page.reload()
+  await expect(button('添加文件夹')).toBeVisible()
+  await expect(tracks).toHaveCount(0)
+  expect((await recordings(page))['Part 1/demo.wav'].equals(silence('Second', 'Recorder'))).toBe(true)
+  expect(unexpected).toEqual([])
+})
+
+test('filters, groups and edits a persistent local playlist without changing the library', async ({ page, baseURL }) => {
+  const unexpected = await blockOnlineMusic(page, baseURL!)
+  await importFolder(page)
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const tracks = page.getByTestId('local-track')
+  await button('筛选').click()
+  await page.getByLabel('按标签筛选').selectOption('lyrics')
+  await expect(tracks).toHaveCount(1)
+  await expect(tracks).toContainText('Second')
+  await button('专辑').click()
+  // Identical album names by different artists must not get merged.
+  await expect(page.getByTitle('Field Notes', { exact: true })).toHaveCount(2)
+  await page.getByRole('button', { name: /Field Notes.*Studio/ }).click()
+  await expect(tracks).toHaveCount(1)
+  await expect(tracks).toContainText('First')
+  await button('全部歌曲').click()
+  await expect(tracks).toHaveCount(2)
+  await button('批量选择').click()
+  await button('全选').click()
+  await button('所选加入本地歌单').click()
+  await page.getByLabel('本地歌单名称').fill('练习合集')
+  await button('创建并加入').click()
+  await button('本地歌单').click()
+  await page.getByTitle('练习合集').click()
+  await expect(page.getByRole('heading', { name: '练习合集' })).toBeVisible()
+  await page.reload()
+  await expect(tracks).toHaveCount(2)
+  await button('批量选择').click()
+  await page.getByRole('checkbox', { name: '选择 First' }).check()
+  await button('移出此歌单').click()
+  await expect(tracks).toHaveCount(1)
+  await expect(tracks).toContainText('Second')
+  await button('全部歌曲').click()
+  await expect(tracks).toHaveCount(2)
+  expect(unexpected).toEqual([])
+})
+
+test('combines saved local filters and compares duplicate candidates without writing files', async ({ page, baseURL }) => {
+  const unexpected = await blockOnlineMusic(page, baseURL!)
+  await importFolder(page)
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const tracks = page.getByTestId('local-track')
+  await button('筛选').click()
+  await page.getByLabel('按格式筛选').selectOption('WAV')
+  await button('添加条件').click()
+  await page.getByLabel('条件字段 1').selectOption('duration')
+  await page.getByLabel('条件值 1').fill('10')
+  await button('添加条件').click()
+  await page.getByLabel('条件字段 2').selectOption('hasCover')
+  await expect(tracks).toHaveCount(1)
+  await expect(tracks).toContainText('Second')
+  await page.getByLabel('条件关系').selectOption({ label: '满足任意一项' })
+  await expect(tracks).toHaveCount(2)
+  await page.getByLabel('条件关系').selectOption({ label: '全部满足' })
+  await button('保存筛选').click()
+  await page.getByLabel('筛选方案名称').fill('带封面的录音')
+  await button('保存方案').click()
+  await expect(button('带封面的录音')).toBeVisible()
+  await page.reload()
+  await button('筛选').click()
+  await button('带封面的录音').click()
+  await expect(tracks).toHaveCount(1)
+  await expect(tracks).toContainText('Second')
+  await button('重置').click()
+  await expect(tracks).toHaveCount(2)
+  await button('整理音乐').click()
+  await button('检查重复歌曲').click()
+  await button('文件名').click()
+  await button('逐字节比对').click()
+  await expect(page.getByText('内容不同', { exact: true })).toBeVisible()
+  await button('返回曲库').click()
+  expect(Object.keys(await recordings(page))).toHaveLength(4)
+  expect(unexpected).toEqual([])
+})
+
+test('compares and exports across folders but confines writes to a single authorized folder', async ({ page, baseURL }) => {
+  const unexpected = await blockOnlineMusic(page, baseURL!)
+  await importFolder(page)
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await page.locator('input[type=file][accept*=".wav"]').setInputFiles({
+    name: 'another.wav', mimeType: 'audio/wav', buffer: silence('First'),
+  })
+  await expect(page.getByTestId('local-track')).toHaveCount(3)
+  await button('整理音乐').click()
+  await expect(button('编辑标签')).toBeDisabled()
+  await expect(button('批量添加封面')).toBeDisabled()
+  await expect(button('匹配歌词')).toBeDisabled()
+  await button('检查重复歌曲').click()
+  await button('逐字节比对').click()
+  await expect(page.getByText('完全相同', { exact: true })).toBeVisible()
+  await button('返回曲库').click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await button('整理音乐').click()
+  await button('导出清单').click()
+  await expect(button('M3U8')).toBeDisabled()
+  await button('JSON').click()
+  const preview = page.getByLabel('文件内容预览')
+  await expect(preview).toContainText('Recordings/Part 1/demo.wav')
+  await expect(preview).toContainText('临时文件/another.wav')
+  await button('返回曲库').click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await button('整理音乐').click()
+  await page.getByLabel('要整理的文件夹').selectOption({ label: 'Recordings' })
+  await expect(button('编辑标签')).toBeEnabled()
+  await expect(page.getByText('Recordings · 当前结果 2 首')).toBeVisible()
+  expect(unexpected).toEqual([])
+})
+
+test('preserves the previous index and favorites if a rescan runs out of storage', async ({ page, baseURL }) => {
+  await blockOnlineMusic(page, baseURL!)
+  await importFolder(page)
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await button('收藏 First').click()
+  await page.evaluate(async () => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('Recordings')
+    await dir.removeEntry('demo.wav')
+    const put = IDBObjectStore.prototype.put
+    IDBObjectStore.prototype.put = function (...args) {
+      if (this.name === 'folders') throw new DOMException('Full', 'QuotaExceededError')
+      return put.apply(this, args)
+    }
+  })
+  await button('管理文件夹').click()
+  await button('重新扫描 Recordings').click()
+  await expect(page.getByText(/原索引已保留/)).toBeVisible()
+  await expect(page.getByTestId('local-track')).toHaveCount(2)
+  await page.reload()
+  await expect(button('取消收藏 First')).toBeVisible()
+})
+
+test('a restored folder waits for a user gesture to request read access and keeps the index when denied', async ({ page, baseURL }) => {
+  const unexpected = await blockOnlineMusic(page, baseURL!)
+  await importFolder(page)
+  // OPFS normally always grants access. Simulate a regular directory after the
+  // previous session's permission expired, keeping the real handles and files.
+  await page.addInitScript(() => {
+    let granted = false
+    const prompts: string[] = []
+    Object.defineProperties(FileSystemHandle.prototype, {
+      queryPermission: { value: async () => granted ? 'granted' : 'prompt' },
+      requestPermission: { value: async (options?: { mode?: string }) => {
+        prompts.push(options?.mode ?? 'read')
+        sessionStorage.setItem('prompts', prompts.join(','))
+        granted = prompts.length > 1
+        return granted ? 'granted' : 'denied'
+      } },
+    })
+  })
+  await page.reload()
+  const tracks = page.getByTestId('local-track')
+  const grant = page.getByRole('button', { name: '重新授权 Recordings' })
+  await expect(tracks).toHaveCount(2)
+  await page.getByRole('button', { name: '管理授权' }).click()
+  await expect(grant).toBeVisible()
+  expect(await page.evaluate(() => sessionStorage.getItem('prompts'))).toBeNull()
+  await grant.click()
+  await expect(grant).toBeEnabled()
+  await expect(page.getByRole('alert')).toContainText('未获得读取权限')
+  await expect(tracks).toHaveCount(2)
+  await grant.click()
+  await expect(page.getByRole('button', { name: '重新扫描 Recordings' })).toBeVisible()
+  expect(await page.evaluate(() => sessionStorage.getItem('prompts'))).toBe('read,read')
+  await expect(tracks).toHaveCount(2)
+  expect(unexpected).toEqual([])
+})
+
+test('narrow screens without the picker can play a directory selection and its local lyrics', async ({ page, baseURL }, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.addInitScript(() => { Reflect.deleteProperty(window, 'showDirectoryPicker') })
+  const unexpected = await blockOnlineMusic(page, baseURL!)
+  const folder = testInfo.outputPath('Recordings')
+  const sub = join(folder, 'Nested')
+  await mkdir(sub, { recursive: true })
+  await writeFile(join(sub, 'file.wav'), silence('Pocket'))
+  await writeFile(join(sub, 'file.lrc'), '[00:00]移动端字幕')
+  await page.goto('/#/local')
+  const choose = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: '添加文件夹' }).click()
+  await (await choose).setFiles(folder)
+  await expect(page.getByTestId('local-track')).toHaveCount(1)
+  await page.getByRole('button', { name: '播放 Pocket', exact: true }).click()
+  const player = page.locator('#player')
+  await expect(page.locator('audio')).toHaveAttribute('src', /^blob:/)
+  await player.getByRole('button', { name: '暂停', exact: true }).click()
+  await player.getByRole('button', { name: '打开歌词' }).click()
+  await expect(page.locator('#lyrics .current-lyric')).toHaveText('移动端字幕')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog', { name: '正在播放' })).toHaveCount(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  await page.reload()
+  await expect(page.getByRole('button', { name: '添加文件夹' })).toBeVisible()
+  await expect(page.getByTestId('local-track')).toHaveCount(0)
+  expect(unexpected).toEqual([])
+})
+
+async function toolSession(page: Page, baseURL: string) {
+  const unexpected = await blockOnlineMusic(page, baseURL)
+  await importFolder(page)
+  const picture = Buffer.from(await page.evaluate(() => {
+    // Observe real OPFS calls after the fixture has been populated.
+    const request = FileSystemHandle.prototype.requestPermission
+    FileSystemHandle.prototype.requestPermission = function (options) {
+      if (options?.mode === 'readwrite') sessionStorage.operations = (sessionStorage.operations || '') + 'grant '
+      return request.call(this, options)
+    }
+    const create = FileSystemFileHandle.prototype.createWritable
+    FileSystemFileHandle.prototype.createWritable = function (options) {
+      sessionStorage.operations = (sessionStorage.operations || '') + this.name + ' '
+      return create.call(this, options)
+    }
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 48
+    const context = canvas.getContext('2d')!
+    context.fillStyle = '#ae5c30'
+    context.fillRect(0, 0, 48, 48)
+    return canvas.toDataURL().split(',')[1]
+  }), 'base64')
+  const operations = () => page.evaluate(() => (sessionStorage.getItem('operations') || '').trim())
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  return { picture, operations, button, unexpected }
+}
+
+test('the local single-cover editor writes only the chosen nested track and refreshes its tags', async ({ page, baseURL }) => {
+  const { picture, operations, button, unexpected } = await toolSession(page, baseURL!)
+  await button('更多操作 Second').click()
+  await button('编辑封面').click()
+  await expect(page.getByRole('heading', { name: 'Second', exact: true })).toBeVisible()
+  await page.getByLabel('选择封面图片').setInputFiles({ name: 'fixture.png', mimeType: 'image/png', buffer: picture })
+  await expect(button('导出带封面的副本')).toBeEnabled()
+  await button('备份并替换原文件').click()
+  await expect(page.getByText(/替换「Part 1\/demo\.wav」/)).toBeVisible()
+  expect(await operations()).toBe('')
+  await button('确认备份并替换').click()
+  await expect(page.getByText('已更新封面并保留原文件备份。')).toBeVisible({ timeout: 15000 })
+  expect(await operations()).toBe('grant demo.wav demo.wav')
+  await button('返回曲库').click()
+  await expect(page.getByTestId('local-track')).toHaveCount(2)
+  await button('更多操作 Second').click()
+  await expect(page.getByText('内嵌封面', { exact: true })).toBeVisible()
+  const files = await recordings(page)
+  const backups = Object.keys(files).filter(path => path.includes('LyricFinder-备份-'))
+  expect(backups).toEqual([expect.stringMatching(/^Part 1\/LyricFinder-备份-[^/]+\/demo\.wav$/)])
+  expect(files[backups[0]].equals(silence('Second', 'Recorder'))).toBe(true)
+  expect(files['Part 1/demo.wav'].includes(picture)).toBe(true)
+  expect(files['demo.wav'].equals(silence('First'))).toBe(true)
+  expect(await page.evaluate(() => sessionStorage.getItem('pickerCalls'))).toBe('1')
+  expect(unexpected).toEqual([])
+})
+
+test('local batch cover and lyric tools stay within the selection and rescan on return', async ({ page, baseURL }) => {
+  const { picture, operations, button, unexpected } = await toolSession(page, baseURL!)
+  const requests: unknown[] = []
+  await page.route('https://p1.music.126.net/**', route => route.fulfill({ body: picture, contentType: 'image/png' }))
+  await page.route('**/api/**', route => {
+    const path = new URL(route.request().url()).pathname
+    if (path === '/api/auth/session') return route.fallback()
+    requests.push([path, route.request().postDataJSON()])
+    const album = { id: 11, name: 'Field Notes', artist: 'Studio', cover_img: 'https://p1.music.126.net/fixture.png' }
+    if (path === '/api/search/album') return route.fulfill({ json: { albums: [album], count: 1 } })
+    if (path === '/api/album/cover') return route.fulfill({ body: picture, contentType: 'image/png' })
+    if (path === '/api/search/song') return route.fulfill({ json: {
+      songs: [{ id: 31, title: 'First', artists: [{ id: 14, name: 'Studio' }], album }], count: 1,
+    } })
+    if (path === '/api/song/lyric') return route.fulfill({ json: { lyric: '[00:00.000]本地测试字幕' } })
+    return route.fallback()
+  })
+  async function prepare(tool: string) {
+    await button('批量选择').click()
+    await page.getByRole('checkbox', { name: '选择 First' }).check()
+    await button('整理音乐').click()
+    await expect(button('单曲添加封面')).toBeVisible()
+    await button(tool).click()
+  }
+  await prepare('批量添加封面')
+  await expect(page.getByText('匹配成功')).toBeVisible()
+  await button('备份并写入 (1)').click()
+  expect(await operations()).toBe('')
+  await button('确认备份并替换').click()
+  await expect(page.getByText('已写入 1 首，失败 0 首')).toBeVisible({ timeout: 15000 })
+  await button('返回曲库').click()
+  const track = page.getByTestId('local-track').filter({ hasText: 'First' })
+  await expect(track.locator('img')).toHaveAttribute('src', /^blob:/)
+  await prepare('匹配歌词')
+  const row = page.getByRole('row').filter({ hasText: 'First' })
+  await expect(row).toContainText('待下载')
+  await row.locator('label.el-checkbox').click()
+  expect(await operations()).toBe('grant demo.wav demo.wav')
+  await button('下载勾选歌词 (1)').click()
+  await expect(row).toContainText('已完成')
+  await button('返回曲库').click()
+  await expect(track).toContainText('词')
+  expect(await operations()).toBe('grant demo.wav demo.wav grant demo.lrc')
+  const files = await recordings(page)
+  expect(files['demo.wav'].includes(picture)).toBe(true)
+  expect(files['demo.lrc'].toString()).toContain('本地测试字幕')
+  expect(files['Part 1/demo.wav'].equals(silence('Second', 'Recorder'))).toBe(true)
+  expect(files['Part 1/demo.lrc'].toString()).toBe('[00:00.00]第一条本地字幕\n[00:04.00]第二条本地字幕')
+  expect(await page.evaluate(() => sessionStorage.getItem('pickerCalls'))).toBe('1')
+  expect(requests).toEqual([
+    ['/api/search/album', { key: 'Field Notes Studio' }], ['/api/album/cover', { id: 11 }],
+    ['/api/search/song', { key: 'First Studio', offset: 0 }], ['/api/song/lyric', { id: 31 }],
+  ])
+  expect(unexpected).toEqual([])
+})
+
+test('exports local playlists and edits album tags across folders with verified backups', async ({ page, baseURL }) => {
+  const { operations, button, unexpected } = await toolSession(page, baseURL!)
+  await button('整理音乐').click()
+  await expect(button('单曲添加封面')).toHaveCount(0)
+  await button('导出清单').click()
+  async function download(format: string) {
+    if (format !== 'M3U8') await button(format).click()
+    const event = page.waitForEvent('download')
+    await button('导出 ' + format).click()
+    const file = await event
+    expect(file.suggestedFilename().endsWith('.' + format.toLowerCase())).toBe(true)
+    return readFile(await file.path(), 'utf8')
+  }
+  const playlist = await download('M3U8')
+  expect(playlist.trim().split(/\r?\n/)).toEqual([
+    '#EXTM3U', '#EXTINF:10,Studio - First', './demo.wav', '#EXTINF:10,Recorder - Second', './Part 1/demo.wav',
+  ])
+  const csv = await download('CSV')
+  expect(csv).toContain('相对路径,歌名,歌手,专辑')
+  expect(csv).toContain('"Part 1/demo.wav","Second","Recorder","Field Notes"')
+  const metadata = JSON.parse(await download('JSON'))
+  expect(metadata).toMatchObject({
+    version: 1, name: expect.any(String),
+    tracks: [{ path: 'demo.wav', title: 'First' }, { path: 'Part 1/demo.wav', title: 'Second', hasLyrics: true }],
+  })
+  for (const track of metadata.tracks) {
+    expect(track).not.toHaveProperty('rootId')
+    expect(track).not.toHaveProperty('key')
+  }
+  await button('返回曲库').click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await button('整理音乐').click()
+  await button('编辑标签').click()
+  await page.getByRole('checkbox', { name: '修改 专辑', exact: true }).check()
+  await page.getByRole('textbox', { name: '专辑', exact: true }).fill('傍晚练习')
+  await button('预览更改').click()
+  await expect(button('确认备份并替换')).toBeEnabled()
+  expect(await operations()).toBe('')
+  await button('确认备份并替换').click()
+  await expect(page.getByText('已写入 2 首，失败 0 首')).toBeVisible({ timeout: 15000 })
+  await button('返回曲库').click()
+  const updated = page.getByTestId('local-track').filter({ hasText: '傍晚练习' })
+  await expect(updated).toHaveCount(2)
+  const files = await recordings(page)
+  const backups = Object.keys(files).filter(path => path.startsWith('LyricFinder-备份-'))
+  expect(backups).toHaveLength(2)
+  const backup = backups[0].split('/')[0]
+  expect(files[backup + '/demo.wav'].equals(silence('First'))).toBe(true)
+  expect(files[backup + '/Part 1/demo.wav'].equals(silence('Second', 'Recorder'))).toBe(true)
+  expect(await operations()).toBe('grant demo.wav demo.wav demo.wav demo.wav')
+  await page.reload()
+  await expect(updated).toHaveCount(2)
+  expect(unexpected).toEqual([])
+})

@@ -1,9 +1,11 @@
 import type { SearchAlbum } from '../../../shared/contracts'
+import { trackDirectory, type ToolScope } from '@/local/tool-scope'
 import { runBatch } from '@/services/files'
 import { albumArtwork, audioExtensions, readTrack, searchAlbums, thumbnail, writeArtwork } from './cover'
 import { backupFolder, backupTrack, replaceTrack } from './cover-backup'
 
 export interface CoverRow {
+  path: string
   file: File
   title: string
   hasCover: boolean
@@ -33,34 +35,43 @@ export function matchAlbum(album: string, artist: string, results: SearchAlbum[]
 }
 
 export async function scanCovers(directory: FileSystemDirectoryHandle, skipExisting: boolean,
-  signal: AbortSignal, report: (message: string) => void) {
-  const handles: FileSystemFileHandle[] = []
-  for await (const handle of directory.values()) {
-    signal.throwIfAborted()
-    if (handle.kind === 'file' && audioExtensions.split(',').some(ext => handle.name.toLowerCase().endsWith(ext))) {
-      handles.push(handle as FileSystemFileHandle)
+  signal: AbortSignal, report: (message: string) => void, tracks?: ToolScope['tracks']) {
+  const entries: { path: string; handle?: FileSystemFileHandle }[] = []
+  if (tracks) {
+    // The library selection can span subfolders. Never widen it to a directory scan.
+    for (const path of new Set(tracks.map(track => track.path))) entries.push({ path })
+  } else {
+    for await (const handle of directory.values()) {
+      signal.throwIfAborted()
+      if (handle.kind === 'file' && audioExtensions.split(',').some(ext => handle.name.toLowerCase().endsWith(ext))) {
+        entries.push({ path: handle.name, handle: handle as FileSystemFileHandle })
+      }
     }
   }
   const groups = new Map<string, CoverGroup>()
   const skipped: string[] = []
   const errors: string[] = []
   let count = 0
-  await runBatch(handles, async handle => {
+  await runBatch(entries, async ({ path, handle }) => {
     try {
+      if (!handle) {
+        const parent = await trackDirectory(directory, path)
+        handle = await parent.getFileHandle(path.slice(path.lastIndexOf('/') + 1))
+      }
       const song = await readTrack(await handle.getFile(), false)
       if (skipExisting && song.hasCover) {
-        skipped.push(handle.name)
+        skipped.push(path)
         return
       }
       const album = song.album.trim()
       const artist = song.albumArtist.trim()
-      const key = JSON.stringify([normalize(album), normalize(artist), album && artist ? '' : handle.name])
+      const key = JSON.stringify([normalize(album), normalize(artist), album && artist ? '' : path])
       if (!groups.has(key)) groups.set(key, { key, album, artist, tracks: [], status: 'pending' })
-      groups.get(key)!.tracks.push({ file: song.file, title: song.title, hasCover: song.hasCover, selected: false })
+      groups.get(key)!.tracks.push({ path, file: song.file, title: song.title, hasCover: song.hasCover, selected: false })
     } catch (e) {
-      errors.push(handle.name + ' · ' + (e instanceof Error ? e.message : '无法读取'))
+      errors.push(path + ' · ' + (e instanceof Error ? e.message : '无法读取'))
     } finally {
-      report('读取标签 ' + ++count + ' / ' + handles.length)
+      report('读取标签 ' + ++count + ' / ' + entries.length)
     }
   }, signal)
   signal.throwIfAborted()
@@ -85,7 +96,7 @@ export async function scanCovers(directory: FileSystemDirectoryHandle, skipExist
   }, signal)
   signal.throwIfAborted()
   const collator = new Intl.Collator('zh-CN', { numeric: true })
-  for (const group of list) group.tracks.sort((a, b) => collator.compare(a.file.name, b.file.name))
+  for (const group of list) group.tracks.sort((a, b) => collator.compare(a.path, b.path))
   list.sort((a, b) => collator.compare(a.album, b.album) || collator.compare(a.artist, b.artist))
   return { groups: list, skipped: skipped.sort(collator.compare), errors: errors.sort(collator.compare) }
 }
@@ -97,22 +108,35 @@ export function selection(groups: CoverGroup[]) {
   })
 }
 
-export async function saveCovers(directory: FileSystemDirectoryHandle, selected: ReturnType<typeof selection>,
+export async function backupSelection<T extends { path: string; file: File }>(
+  directory: FileSystemDirectoryHandle, rows: T[],
   signal: AbortSignal, report: (message: string) => void, onBackup: (folder: string) => void) {
-  const rows = selected.flatMap(group => group.tracks)
-  const backups = new Map<CoverRow, File>()
+  const backups = new Map<T, File>()
+  signal.throwIfAborted()
   const folder = await backupFolder(directory)
   onBackup(folder.name)
   // This barrier applies to the entire selection, even across album groups.
   for (const row of rows) {
     report('备份并校验 ' + (backups.size + 1) + ' / ' + rows.length)
     try {
-      backups.set(row, await backupTrack(folder, row.file, signal))
+      let destination = folder
+      for (const part of row.path.split('/').slice(0, -1)) {
+        signal.throwIfAborted()
+        destination = await destination.getDirectoryHandle(part, { create: true })
+      }
+      backups.set(row, await backupTrack(destination, row.file, signal))
     } catch {
-      throw new Error('无法完成「' + row.file.name + '」的备份，所有原文件均未替换。请检查剩余空间和文件权限后重新扫描。')
+      signal.throwIfAborted()
+      throw new Error('无法完成「' + row.path + '」的备份，所有原文件均未替换。请检查剩余空间和文件权限后重新扫描。')
     }
   }
+  return backups
+}
 
+export async function saveCovers(directory: FileSystemDirectoryHandle, selected: ReturnType<typeof selection>,
+  signal: AbortSignal, report: (message: string) => void, onBackup: (folder: string) => void) {
+  const rows = selected.flatMap(group => group.tracks)
+  const backups = await backupSelection(directory, rows, signal, report, onBackup)
   let written = 0
   let processed = 0
   for (const { album, tracks } of selected) {
@@ -126,7 +150,8 @@ export async function saveCovers(directory: FileSystemDirectoryHandle, selected:
       try {
         if (!image) throw new Error('无法获取专辑封面')
         const copy = await writeArtwork(backup, image.blob, signal)
-        await replaceTrack(directory, row.file, backup, copy, signal)
+        const parent = await trackDirectory(directory, row.path)
+        await replaceTrack(parent, row.file, backup, copy, signal)
         row.done = true
         row.selected = false
         row.error = ''

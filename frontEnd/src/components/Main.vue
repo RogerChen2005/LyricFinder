@@ -18,9 +18,11 @@
       <header id="search-header">
         <div id="search-box" class="glass">
           <app-icon name="search" color="var(--text-color-tertiary)" size="18px" />
-          <input ref="searchBox" v-model="search_text" @keydown.enter="search" aria-label="搜索"
+          <input v-if="route.path === '/local'" ref="searchBox" v-model="library.query"
+            type="search" maxlength="200" aria-label="搜索本地音乐" :placeholder="compact ? '搜索本地音乐' : '搜索本地歌曲、专辑、歌手或文件名…'" />
+          <input v-else ref="searchBox" v-model="search_text" @keydown.enter="search" aria-label="搜索"
             type="search" maxlength="200" :placeholder="compact ? '搜索音乐' : '搜索歌曲、歌手、专辑、歌单，或粘贴网易云链接…'" />
-          <kbd v-if="!search_text">/</kbd>
+          <kbd v-if="!(route.path === '/local' ? library.query : search_text)">/</kbd>
         </div>
         <router-link class="account-link glass" :to="session.loggedIn ? '/user' : '/login'">
           <app-icon v-if="!session.loggedIn" size="19px" name="user" />
@@ -42,6 +44,7 @@ import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useSessionStore } from '@/stores/session'
+import { useLocalLibrary } from '@/stores/local'
 import { searchTarget } from '@/utils/navigation'
 import { useAppStore } from '@/stores'
 import MusicPlayer from './MusicPlayer.vue'
@@ -50,6 +53,7 @@ import icon from '@/assets/icon.png'
 
 const navItems = [
   { path: '/', icon: 'home', label: '发现' },
+  { path: '/local', icon: 'library', label: '本地' },
   { path: '/list', icon: 'list-ul', label: '歌单' },
   { path: '/download', icon: 'download', label: '下载', badge: true },
   { path: '/tools', icon: 'wrench', label: '工具' },
@@ -64,6 +68,7 @@ const router = useRouter()
 
 const route = useRoute()
 const session = useSessionStore()
+const library = useLocalLibrary()
 const currentPath = computed(() => route.path === '/playlist' ? '/list' : route.path)
 const search_text = ref('')
 watch(() => route.query.key, key => {

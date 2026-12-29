@@ -3,12 +3,12 @@ import {
   ArrowRight, ChevronDown, CircleUserRound, Disc3, Download, Ellipsis, Heart, House, Info,
   ListMusic, ListPlus, ListVideo, Maximize2, Music2, Pause, Pencil, Play, RefreshCw,
   Repeat, Repeat1, Search, Shuffle, SkipBack, SkipForward, SlidersHorizontal, Trash2,
-  Volume2, VolumeX, X,
+  Volume2, VolumeX, X, Library,
 } from '@lucide/vue'
 
 // Keep only the glyphs used by the app in the production bundle.
 const icons = {
-  home: House, user: CircleUserRound, search: Search, wrench: SlidersHorizontal,
+  home: House, library: Library, user: CircleUserRound, search: Search, wrench: SlidersHorizontal,
   'list-ul': ListMusic, 'info-circle': Info, 'right-arrow-alt': ArrowRight,
   'dots-horizontal-rounded': Ellipsis, 'list-plus': ListPlus, 'add-to-queue': ListPlus,
   edit: Pencil, music: Music2, disc: Disc3, playlist: ListVideo, download: Download,

@@ -18,10 +18,12 @@
         <app-icon name="playlist" size="46px" />
         播放列表为空
       </div>
-      <ol v-else>
-        <li v-for="(row, index) in player.playlist" :key="row.id" :class="{ current: index === player.position }">
+      <ol v-else :start="first + 1" :style="listStyle" @scroll.passive="onScroll">
+        <li v-for="{ row, index } in rows" :key="trackKey(row)" :class="{ current: index === player.position }"
+          :aria-posinset="index + 1" :aria-setsize="player.playlist.length">
           <div class="art" aria-hidden="true">
-            <img v-if="row.album.cover" :src="row.album.cover" alt="" loading="lazy" />
+            <LocalArt v-if="row.localKey" :track-key="row.localKey" />
+            <img v-else-if="row.album.cover" :src="row.album.cover" alt="" loading="lazy" />
             <app-icon v-else name="disc" size="25px" />
             <div v-if="index === player.position" class="equalizer" :class="{ playing }"><i/><i/><i/><i/></div>
           </div>
@@ -29,13 +31,14 @@
             <button :aria-label="'播放 ' + row.title" :aria-current="player.position === index"
               class="track-name hide_text" :title="row.title" @click="player.select(index)">{{ row.title }}</button>
             <div class="hide_text">
+              <router-link v-if="row.localKey" to="/local" class="local-badge" @click="navigate">本地</router-link>
               <template v-for="(artist, i) in row.artists" :key="artist.id">
                 <span v-if="i"> / </span>
-                <router-link :to="{ path: '/artist', query: { id: artist.id } }" @click="navigate">{{ artist.name }}</router-link>
+                <router-link :to="detailLink('artist', artist, row.localKey)" @click="navigate">{{ artist.name }}</router-link>
               </template>
               <template v-if="row.album.name">
                 <span> · </span>
-                <router-link :to="{ path: '/album', query: { id: row.album.id } }" @click="navigate">{{ row.album.name }}</router-link>
+                <router-link :to="detailLink('album', row.album, row.localKey)" @click="navigate">{{ row.album.name }}</router-link>
               </template>
             </div>
           </div>
@@ -56,8 +59,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
-import { usePlayerStore } from '@/stores/player'
+import { computed, ref, watch } from 'vue'
+import { detailLink, trackKey, usePlayerStore } from '@/stores/player'
+import LocalArt from '@/local/LocalArt.vue'
 import CDrawer from './UI/CDrawer.vue'
 
 defineProps<{ playing: boolean }>()
@@ -65,7 +69,26 @@ const visible = defineModel<boolean>('visible', { required: true })
 const emit = defineEmits<{ navigate: []; toggle: [] }>()
 const player = usePlayerStore()
 const confirming = ref(false)
-watch(visible, () => { confirming.value = false })
+// A folder can contain thousands of tracks. Include the current row on open
+// so the drawer can scroll to it and keep several screens around the viewport.
+const rowHeight = 68
+const windowSize = 100
+const anchor = ref(Math.max(player.position, 0))
+const first = computed(() => Math.max(0, Math.min(anchor.value - 20, player.playlist.length - windowSize)))
+const rows = computed(() => player.playlist.slice(first.value, first.value + windowSize)
+  .map((row, offset) => ({ row, index: first.value + offset })))
+const listStyle = computed(() => ({
+  '--row-height': rowHeight + 'px',
+  '--before': first.value * rowHeight + 'px',
+  '--after': (player.playlist.length - first.value - rows.value.length) * rowHeight + 'px',
+}))
+function onScroll(event: Event) {
+  anchor.value = Math.floor((event.currentTarget as HTMLElement).scrollTop / rowHeight)
+}
+watch(visible, open => {
+  confirming.value = false
+  if (open) anchor.value = Math.max(player.position, 0)
+})
 
 function navigate() {
   visible.value = false
@@ -103,8 +126,10 @@ button:hover { color: white; background: #ffffff18; }
 .confirm button { width: auto; padding: 0 12px; border-radius: 12px; }
 .confirm button:last-child { color: #ffacae; }
 .empty { margin: auto; display: grid; gap: 16px; justify-items: center; font-size: 14px; color: #ffffffa8; }
-ol { list-style: none; padding: 12px 10px calc(12px + env(safe-area-inset-bottom)); margin: 0; overflow: auto; overscroll-behavior: contain; }
-li { padding: 10px 6px 10px 12px; border-radius: 14px; margin-bottom: 2px; transition: background .18s; }
+ol { list-style: none; padding: 12px 10px calc(12px + env(safe-area-inset-bottom)); margin: 0; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; }
+ol::before, ol::after { content: ''; display: block; height: var(--before); }
+ol::after { height: var(--after); }
+li { box-sizing: border-box; height: calc(var(--row-height) - 2px); padding: 10px 6px 10px 12px; border-radius: 14px; margin-bottom: 2px; transition: background .18s; }
 li:hover { background: #ffffff0a; }
 li.current { background: #ffffff16; box-shadow: inset 0 0 0 1px #ffffff10; }
 .art { position: relative; display: grid; flex: none; place-items: center; overflow: hidden;
@@ -115,6 +140,10 @@ li.current { background: #ffffff16; box-shadow: inset 0 0 0 1px #ffffff10; }
   color: #fff; background: none; border-radius: 2px; margin: 0 0 4px; font-size: 15px; font-weight: 600; }
 a { color: inherit; text-decoration: none; }
 a:hover, .track-name:hover { text-decoration: underline; color: white; }
+.local-badge {
+  margin-right: 6px; font-size: 10px; padding: 0 4px;
+  border: 1px solid #ffffff42; border-radius: 4px; vertical-align: 1px;
+}
 .equalizer { position: absolute; inset: 0; display: flex; gap: 3px; align-items: center; justify-content: center; background: #0007; }
 i { width: 3px; height: 16px; border-radius: 4px; background: white; }
 i:nth-child(2) { height: 23px; animation-delay: -.5s; }

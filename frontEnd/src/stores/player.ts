@@ -1,8 +1,17 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 
-import type { SongRef as PlaylistItem } from '../../../shared/contracts'
-export type { PlaylistItem }
+import type { SongRef } from '../../../shared/contracts'
+
+// Keep file identity separate from the numeric IDs used by online endpoints.
+export type PlaylistItem = SongRef & { localKey?: string }
+export const trackKey = (item: PlaylistItem) => item.localKey ?? item.id
+
+export function detailLink(kind: 'artist' | 'album', item: { name: string; id: number }, localKey?: string) {
+  return localKey
+    ? { path: '/local', query: { [kind]: item.name } }
+    : { path: '/' + kind, query: { id: item.id } }
+}
 
 export const usePlayerStore = defineStore('player', () => {
   const playlist = ref<PlaylistItem[]>([])
@@ -18,19 +27,49 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   function listen(item: PlaylistItem) {
-    const index = playlist.value.findIndex(row => row.id === item.id)
+    const index = playlist.value.findIndex(row => trackKey(row) === trackKey(item))
     select(index === -1 ? playlist.value.push(item) - 1 : index)
   }
 
-  function listen_all(items: PlaylistItem[]) {
+  function listen_all(items: PlaylistItem[], startIndex = 0) {
     if (!items.length) return
     playlist.value = [...items]
-    select(0)
+    select(items[startIndex] ? startIndex : 0)
+  }
+
+  function enqueue(items: PlaylistItem[]) {
+    const seen = new Set(playlist.value.map(trackKey))
+    const additions = items.filter(item => {
+      const key = trackKey(item)
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+    if (additions.length) playlist.value = playlist.value.concat(additions)
+    return additions.length
+  }
+
+  function syncLocal(items: PlaylistItem[]) {
+    if (!playlist.value.some(item => item.localKey)) return
+    const latest = new Map(items.map(item => [item.localKey, item]))
+    const current = position.value
+    const updated: PlaylistItem[] = []
+    let active = -1
+    playlist.value.forEach((item, index) => {
+      const replacement = item.localKey ? latest.get(item.localKey) : item
+      if (!replacement) return
+      if (index === current) active = updated.length
+      updated.push(replacement)
+    })
+    playlist.value = updated
+    position.value = active
+    // Forgetting a folder should stop its current track, not start a network request.
+    if (current !== -1 && active === -1) revision.value++
   }
 
   function next(item: PlaylistItem) {
-    if (song.value?.id === item.id) return
-    const index = playlist.value.findIndex(row => row.id === item.id)
+    if (song.value && trackKey(song.value) === trackKey(item)) return
+    const index = playlist.value.findIndex(row => trackKey(row) === trackKey(item))
     if (index !== -1) {
       playlist.value.splice(index, 1)
       if (index < position.value) position.value--
@@ -59,5 +98,5 @@ export const usePlayerStore = defineStore('player', () => {
     select(position.value === -1 ? 0 : (position.value + step + size) % size)
   }
 
-  return { playlist, position, song, revision, select, listen, listen_all, next, remove, clear, advance }
+  return { playlist, position, song, revision, select, listen, listen_all, enqueue, syncLocal, next, remove, clear, advance }
 })

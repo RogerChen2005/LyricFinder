@@ -1,6 +1,6 @@
 <template>
   <audio ref="audioEl" :src="url || undefined" @loadedmetadata="showLong" @timeupdate="getCurr"
-    @play="playing = true" @pause="playing = false" @ended="ended" @error="audioError" />
+    @play="playing = true" @playing="recordPlay" @pause="playing = false" @ended="ended" @error="audioError" />
 
   <section id="player" aria-label="播放器" :inert="fullscreen">
     <div class="now">
@@ -13,14 +13,19 @@
       <div class="info">
         <div class="hide_text title" :title="player.song?.title">{{ player.song?.title || '未播放歌曲' }}</div>
         <div v-if="player.song" class="hide_text byline">
+          <router-link v-if="localKey" to="/local" class="local-badge">本地</router-link>
           <template v-for="(artist, i) in player.song.artists" :key="artist.id">
             <span v-if="i"> / </span>
-            <router-link :to="{ path: '/artist', query: { id: artist.id } }">{{ artist.name }}</router-link>
+            <router-link :to="detailLink('artist', artist, localKey)">{{ artist.name }}</router-link>
           </template>
         </div>
         <div v-else class="byline">LyricFinder</div>
       </div>
-      <LikeButton v-if="session.loggedIn && player.song" :id="player.song.id" />
+      <button v-if="localKey" class="heart" :aria-label="favoriteLabel" :title="favoriteLabel"
+        :aria-pressed="favorite" @click="local.toggleFavorite(localKey)">
+        <app-icon name="heart" size="18px" :fill="favorite ? 'currentColor' : 'none'" />
+      </button>
+      <LikeButton v-else-if="session.loggedIn && player.song" :id="player.song.id" />
     </div>
     <div class="transport">
       <PlaybackControls v-model:mode="mode" :playing="playing" :available="!!player.playlist.length"
@@ -32,7 +37,7 @@
       </div>
     </div>
     <div class="extras">
-      <button class="action" aria-label="添加到下载队列" title="添加到下载队列"
+      <button v-if="!localKey" class="action" aria-label="添加到下载队列" title="添加到下载队列"
         :disabled="!player.song" @click="download"><app-icon name="download" size="20px" /></button>
       <button class="action" :aria-label="volume ? '静音' : '取消静音'" :title="volume ? '静音' : '取消静音'"
         @click="toggleMute"><app-icon :name="volume ? 'volume' : 'muted'" size="20px" /></button>
@@ -52,18 +57,23 @@
           <div class="info">
             <h1 class="hide_text" :title="player.song?.title">{{ player.song?.title }}</h1>
             <div class="byline hide_text">
+              <router-link v-if="localKey" to="/local" class="local-badge" @click="fullscreen = false">本地</router-link>
               <template v-for="(artist, i) in player.song?.artists" :key="artist.id">
                 <span v-if="i"> / </span>
-                <router-link :to="{ path: '/artist', query: { id: artist.id } }" @click="fullscreen = false">{{ artist.name }}</router-link>
+                <router-link :to="detailLink('artist', artist, localKey)" @click="fullscreen = false">{{ artist.name }}</router-link>
               </template>
               <template v-if="album?.name">
                 <span> · </span>
-                <router-link :to="{ path: '/album', query: { id: album.id } }" @click="fullscreen = false">{{ album.name }}</router-link>
+                <router-link :to="detailLink('album', album, localKey)" @click="fullscreen = false">{{ album.name }}</router-link>
               </template>
             </div>
           </div>
-          <LikeButton v-if="session.loggedIn && player.song" :id="player.song.id" />
-          <button class="action" aria-label="添加到下载队列" title="添加到下载队列" @click="download">
+          <button v-if="localKey" class="heart" :aria-label="favoriteLabel" :title="favoriteLabel"
+            :aria-pressed="favorite" @click="local.toggleFavorite(localKey)">
+            <app-icon name="heart" size="18px" :fill="favorite ? 'currentColor' : 'none'" />
+          </button>
+          <LikeButton v-else-if="session.loggedIn && player.song" :id="player.song.id" />
+          <button v-if="!localKey" class="action" aria-label="添加到下载队列" title="添加到下载队列" @click="download">
             <app-icon name="download" />
           </button>
         </div>
@@ -97,7 +107,8 @@ import { useSessionStore } from '@/stores/session'
 import { useLikesStore } from '@/stores/likes'
 import { ElMessage } from 'element-plus'
 import { useAppStore } from '@/stores'
-import { usePlayerStore } from '@/stores/player'
+import { detailLink, usePlayerStore } from '@/stores/player'
+import { useLocalLibrary } from '@/stores/local'
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import { usePlayback } from '@/composables/usePlayback'
 import { activeLine } from '@/utils/lrc'
@@ -112,6 +123,10 @@ const session = useSessionStore()
 const likes = useLikesStore()
 const store = useAppStore()
 const player = usePlayerStore()
+const local = useLocalLibrary()
+const localKey = computed(() => player.song?.localKey)
+const favorite = computed(() => !!localKey.value && local.isFavorite(localKey.value))
+const favoriteLabel = computed(() => favorite.value ? '取消本地收藏' : '收藏本地歌曲')
 const lyricsEl = ref<HTMLElement>()
 const audioEl = ref<HTMLAudioElement>()
 const current = ref(0)
@@ -138,7 +153,15 @@ function toggleMute() {
 }
 
 function download() {
-    if (player.song) store.queue.add(player.song)
+    if (player.song && !localKey.value) store.queue.add(player.song)
+}
+
+let recordedRevision = -1
+function recordPlay() {
+    if (!localKey.value || player.revision === recordedRevision ||
+        !url.value || audioEl.value?.currentSrc !== url.value) return
+    recordedRevision = player.revision
+    local.played(localKey.value)
 }
 
 function alignLyric(animate: boolean) {
@@ -160,7 +183,7 @@ watch(lyricsEl, (panel, _, cleanup) => {
 }, { flush: 'post' })
 
 watch([() => session.profile?.userid, () => player.song?.id], ([user, id]) => {
-    if (user && id && likes.state === 'idle') likes.load()
+    if (user && id && !localKey.value && likes.state === 'idle') likes.load()
 })
 watch(error, message => { if (message) ElMessage.warning(message) })
 watch(() => player.revision, () => {
@@ -200,7 +223,7 @@ function seekAndPlay(seconds: number) {
 function audioError() {
     if (url.value) {
         playing.value = false
-        ElMessage.warning('无法播放此音频，请重试')
+        ElMessage.warning(localKey.value ? '无法播放，请检查本地文件是否可读或浏览器是否支持该音频格式' : '无法播放此音频，请重试')
     }
 }
 
@@ -333,6 +356,16 @@ onBeforeUnmount(() => {
 .byline { margin-top: 4px; color: #ffffffa8; font-size: 12px; }
 .byline a { color: inherit; text-decoration: none; }
 .byline a:hover { text-decoration: underline; color: white; }
+.local-badge {
+  display: inline-block;
+  font-size: 10px;
+  line-height: 1.4;
+  padding: 0 4px;
+  border: 1px solid #ffffff42;
+  border-radius: 4px;
+  margin-right: 6px;
+  vertical-align: 1px;
+}
 .action, .now .heart, .details .heart {
   display: grid;
   flex: none;
@@ -347,6 +380,7 @@ onBeforeUnmount(() => {
   transition: background .15s;
 }
 .heart[aria-pressed=true] { color: #ff8994; }
+.heart { cursor: pointer; }
 .action:disabled { opacity: .46; }
 .action:enabled:hover, .heart:hover { background: #ffffff18; }
 .extras { justify-content: flex-end; }
