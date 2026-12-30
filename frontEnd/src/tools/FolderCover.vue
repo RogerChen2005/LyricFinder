@@ -1,8 +1,8 @@
 <template>
-  <main class="cover-page" @dragover.prevent @drop.prevent="onDrop">
+  <main class="cover-page" :class="{ embedded: initialFile }" @dragover.prevent @drop.prevent="onDrop">
     <div class="editor">
       <header>
-        <router-link to="/tools"><ChevronLeft :size="17" />工具</router-link>
+        <router-link v-if="!initialFile" to="/tools"><ChevronLeft :size="17" />工具</router-link>
         <span><ShieldCheck :size="16" />音频仅在本机处理</span>
       </header>
       <h1>单曲添加封面</h1>
@@ -25,15 +25,20 @@
           </div>
         </section>
 
-        <section class="controls" aria-label="编辑单曲">
+        <section v-if="replaced" class="controls">
+          <h3>封面已保存</h3>
+          <p class="done" role="status">已更新封面并保留原文件备份。</p>
+          <p>备份位置　{{ backup }}</p>
+        </section>
+        <section v-else class="controls" aria-label="编辑单曲">
           <h3>音频文件</h3>
           <input ref="audioInput" type="file" hidden :accept="audioExtensions" aria-label="选择音频文件" @change="choose($event, 'audio')" />
-          <button type="button" class="picker" :disabled="!!busy" @click="audioInput?.click()">
+          <button type="button" class="picker" :disabled="!!busy || !!initialFile" @click="audioInput?.click()">
             <FileMusic :size="24" />
             <span><strong>{{ track?.file.name || '选择单曲或拖到这里' }}</strong>
-              <small>{{ track ? formatSize(track.file.size) + ' · 点击更换' : 'MP3、FLAC、M4A、WAV、OGG、Opus' }}</small>
+              <small>{{ track ? formatSize(track.file.size) + (initialFile ? '' : ' · 点击更换') : 'MP3、FLAC、M4A、WAV、OGG、Opus' }}</small>
             </span>
-            <ArrowUpFromLine :size="17" />
+            <ArrowUpFromLine v-if="!initialFile" :size="17" />
           </button>
 
           <h3>封面来源</h3>
@@ -60,22 +65,42 @@
             <LoaderCircle v-if="busy" class="spinner" :size="19" /><Download v-else :size="19" />
             {{ busy || '导出带封面的副本' }}
           </button>
+          <button v-if="scope" type="button" class="replace" :disabled="!!busy || !track || !artwork"
+            @click="confirmDialog?.showModal()"><ShieldCheck :size="18" />备份并替换原文件</button>
+          <p v-if="backup" role="status" class="done">备份位置　{{ backup }}</p>
           <p v-if="error" role="alert">{{ error }}</p>
           <p v-else-if="saved" class="done" role="status">已导出 {{ saved }}</p>
-          <p v-else class="note">只更改封面，保留原文件。</p>
+          <p v-else class="note">{{ scope ? '导出副本会保留原文件。选择替换时会先备份并校验。' : '只更改封面，保留原文件。' }}</p>
         </section>
       </div>
     </div>
+    <dialog ref="confirmDialog">
+      <h2>确认替换封面？</h2>
+      <p>将在歌曲所在文件夹备份并校验原文件，再替换「{{ scope?.tracks[0]?.path }}」的封面。</p>
+      <div>
+        <button autofocus @click="confirmDialog?.close()">取消</button>
+        <button @click="replace">确认备份并替换</button>
+      </div>
+    </dialog>
   </main>
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { ArrowUpFromLine, ChevronLeft, Disc3, Download, FileMusic, Image as ImageIcon, ImagePlus, LoaderCircle, Search, ShieldCheck, Undo2 } from '@lucide/vue'
 import type { SearchAlbum } from '../../../shared/contracts'
 import { saveFile } from '@/services/files'
 import AlbumSearch from './AlbumSearch.vue'
 import { albumArtwork, audioExtensions, readArtwork, readTrack, writeArtwork } from './cover'
+import { backupFolder, backupTrack, replaceTrack } from './cover-backup'
+import { requireWriteAccess, trackDirectory, type ToolScope } from '@/local/tool-scope'
+
+const props = defineProps<{ initialFile?: File; scope?: ToolScope }>()
+const emit = defineEmits<{ changed: [paths: string[]]; writing: [busy: boolean] }>()
+const confirmDialog = ref<HTMLDialogElement>()
+const backup = ref('')
+const replaced = ref(false)
+onMounted(() => { if (props.initialFile) void load(props.initialFile, 'audio') })
 
 const audioInput = ref<HTMLInputElement>()
 const imageInput = ref<HTMLInputElement>()
@@ -111,7 +136,7 @@ function setSource(value: boolean) {
 }
 
 async function run(label: string, task: () => Promise<void>) {
-  if (busy.value) return
+  if (busy.value || replaced.value) return
   busy.value = label
   error.value = saved.value = ''
   try {
@@ -152,6 +177,10 @@ function onDrop(event: DragEvent) {
     return
   }
   const file = files[0]
+  if (props.initialFile && !/\.(jpe?g|png)$/i.test(file.name)) {
+    error.value = '编辑曲库歌曲时只能拖入 JPG 或 PNG 封面图片'
+    return
+  }
   void load(file, file.type.startsWith('image/') || /\.(jpe?g|png)$/i.test(file.name) ? 'image' : 'audio')
 }
 
@@ -172,10 +201,42 @@ function save() {
     saved.value = song.outputName
   })
 }
+
+async function replace() {
+  confirmDialog.value?.close()
+  const { scope, initialFile } = props
+  const image = artwork.value
+  if (busy.value || !scope || !image || !initialFile || replaced.value) return
+  emit('writing', true)
+  try {
+    await run('正在备份并校验…', async () => {
+      await requireWriteAccess(scope.directory)
+      const path = scope.tracks[0].path
+      const parent = await trackDirectory(scope.directory, path)
+      const folder = await backupFolder(parent)
+      const original = await backupTrack(folder, initialFile, signal)
+      backup.value = path.slice(0, path.lastIndexOf('/') + 1) + folder.name + '/' + original.name
+      busy.value = '正在写入并校验…'
+      const output = await writeArtwork(original, image.blob, signal)
+      await replaceTrack(parent, initialFile, original, output, signal)
+      replaced.value = true
+      emit('changed', [path])
+    })
+  } finally {
+    emit('writing', false)
+  }
+}
 </script>
 
 <style scoped>
 .cover-page { height: 100%; overflow: auto; box-sizing: border-box; padding: 30px clamp(18px, 5vw, 60px) 44px; }
+.cover-page.embedded { padding: 4px 8px 24px; height: auto; }
+.embedded .picker:disabled { opacity: .85; cursor: default; }
+.replace { padding: 12px; width: 100%; margin-top: 8px; border: 1px solid var(--bd-color-strong); }
+dialog { width: min(380px, 80vw); color: var(--text-color); background: var(--bg-color-solid); padding: 22px; border: 1px solid var(--bd-color); border-radius: 16px; }
+dialog::backdrop { background: var(--sheet-tint); backdrop-filter: blur(8px); }
+dialog div { display: flex; gap: 10px; margin-top: 18px; justify-content: flex-end; }
+dialog button { padding: 10px; background: var(--surface-hover); }
 .editor { max-width: 900px; margin: auto; }
 header, header span, a, button, .caption { display: flex; align-items: center; gap: 7px; }
 header { justify-content: space-between; font-size: 13px; color: var(--text-color-secondary); }

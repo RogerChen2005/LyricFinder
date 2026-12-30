@@ -4,7 +4,7 @@ import { renderToString } from 'vue/server-renderer'
 import AppIcon from '../src/components/AppIcon'
 
 it.each([
-  'home', 'user', 'search', 'list-ul', 'wrench', 'info-circle', 'music', 'edit',
+  'home', 'library', 'user', 'search', 'list-ul', 'wrench', 'info-circle', 'music', 'edit',
   'playlist', 'next', 'previous', 'play', 'pause', 'repeat', 'once', 'shuffle',
   'list-plus', 'download', 'x', 'disc', 'volume', 'muted', 'expand', 'down', 'heart', 'refresh', 'right-arrow-alt', 'dots-horizontal-rounded', 'add-to-queue',
 ])('renders the %s glyph as an inline path', async name => {

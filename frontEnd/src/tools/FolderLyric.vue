@@ -1,13 +1,14 @@
 <template>
-    <el-container id="main">
+    <el-container class="folder-lyrics" :class="{ embedded: scope }">
         <el-main v-if="!supported" class="unsupported">
             <el-empty description="浏览器不支持 File System Access API，请使用 Chrome 或 Edge" />
         </el-main>
-        <el-main v-else>
+        <el-main v-else class="body">
             <div class="header">
-                <el-button type="primary" @click="selectFolder" :disabled="busy">选择文件夹</el-button>
-                <el-text>{{ dirName }}</el-text>
-                <el-text v-if="scanning">正在匹配 {{ matches.length }} / {{ total }}</el-text>
+                <el-button v-if="!scope" type="primary" @click="selectFolder" :disabled="busy">选择文件夹</el-button>
+                <el-text v-if="scope" class="range">{{ scope.name }} · 已选 {{ total }} 首</el-text>
+                <el-text v-else>{{ dirName }}</el-text>
+                <el-text v-if="scanning" role="status">正在匹配 {{ matches.length }} / {{ total }}</el-text>
                 <el-button v-if="matches.some(row => row.status === 'searchError')" :disabled="busy"
                     @click="retrySearch">重试搜索失败项</el-button>
                 <el-button v-if="matches.length" type="success" style="margin-left: auto;"
@@ -15,18 +16,23 @@
                     下载勾选歌词 ({{ eligible.length }})
                 </el-button>
             </div>
-            <p class="hint">在本地读取音频标签，将歌名（缺失时使用文件名）和歌手提交搜索。已有同名歌词会跳过。请核对匹配结果后勾选。</p>
+            <p v-if="scope" class="hint">仅搜索所选歌曲的歌名和歌手。勾选后点击下载，授权将同名 .lrc 写入各自的歌曲目录，已有歌词会跳过。</p>
+            <p v-else class="hint">在本地读取音频标签，将歌名（缺失时使用文件名）和歌手提交搜索。已有同名歌词会跳过。请核对匹配结果后勾选。</p>
 
             <el-table v-if="matches.length" ref="table" :data="matches" row-key="fileName"
                 @selection-change="onSelection" :header-cell-style="{ background: 'var(--bg-color)' }">
                 <el-table-column type="selection" width="48" :selectable="selectable" />
-                <el-table-column label="本地文件" min-width="190">
+                <el-table-column :label="compact ? '本地文件 / 匹配结果' : '本地文件'" :min-width="compact ? 126 : 190">
                     <template #default="{ row }">
-                        <div>{{ row.fileName }}</div>
+                        <div class="path">{{ row.fileName }}</div>
                         <div class="hint">{{ [row.title, row.artist, row.album].filter(Boolean).join(' · ') }}</div>
+                        <div v-if="compact && row.candidate" class="result">
+                            {{ row.candidate.title }}
+                            <div class="hint">{{ formatArtists(row.candidate) }} · {{ row.candidate.album.name }}</div>
+                        </div>
                     </template>
                 </el-table-column>
-                <el-table-column label="匹配结果" min-width="190">
+                <el-table-column v-if="!compact" label="匹配结果" min-width="190">
                     <template #default="{ row }">
                         <template v-if="row.candidate">
                             <div>{{ row.candidate.title }}</div>
@@ -35,16 +41,17 @@
                         <span v-else>—</span>
                     </template>
                 </el-table-column>
-                <el-table-column label="状态" width="120">
+                <el-table-column v-if="!compact" label="状态" width="120">
                     <template #default="{ row }">
                         <el-tag :type="statusType(row)">{{ statusLabel(row) }}</el-tag>
                     </template>
                 </el-table-column>
-                <el-table-column fixed="right" label="操作" width="150">
+                <el-table-column :fixed="compact ? false : 'right'" label="操作" :width="compact ? 96 : 150">
                     <template #default="{ row, $index }">
+                        <el-tag v-if="compact" :type="statusType(row)">{{ statusLabel(row) }}</el-tag>
                         <el-button v-if="row.status === 'review'" link type="primary" :disabled="busy"
                             @click="row.status = 'ready'">确认</el-button>
-                        <el-button v-if="row.status !== 'done' && row.status !== 'skipped'" link type="primary"
+                        <el-button v-if="row.status !== 'done' && row.status !== 'skipped' && !(scope && row.status === 'readError')" link type="primary"
                             :disabled="busy" @click="editMatch(row)">修改</el-button>
                         <el-button link type="danger" :disabled="busy" @click="removeMatch(row, $index)">移除</el-button>
                     </template>
@@ -71,23 +78,28 @@
         </el-table>
         <el-pagination v-if="dialog.total > 30" style="margin-top: 12px; justify-content: center;"
             :current-page="dialog.page" @current-change="searchPage" :page-size="30"
-            background layout="prev, pager, next" :total="dialog.total" />
+            background :layout="compact ? 'prev, next' : 'prev, pager, next'" :total="dialog.total" />
     </el-dialog>
 </template>
 
 <script setup lang="ts">
 /// <reference lib="dom.asynciterable" />
-import { computed, onBeforeUnmount, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import axios from '@/utils/request'
 import { ElMessage, type TableInstance } from 'element-plus'
 import { parseBlob } from 'music-metadata'
 import type { SongRef } from '../../../shared/contracts'
 import { useAppStore } from '@/stores'
+import { useMediaQuery } from '@/composables/useMediaQuery'
+import type { ToolScope } from '@/local/tool-scope'
 import { canPickDirectory, isCancelled, lyricFileName, pickDirectory, runBatch } from '@/services/files'
-import { canDownload, matchTrack, writeSelected, type MatchRow } from './folder-lyrics'
+import { canDownload, matchScopedTracks, matchTrack, writeSelected, type MatchRow } from './folder-lyrics'
 
+const props = defineProps<{ scope?: ToolScope }>()
+const emit = defineEmits<{ changed: [paths: string[]]; writing: [active: boolean] }>()
 const store = useAppStore()
-const supported = canPickDirectory()
+const supported = !!props.scope || canPickDirectory()
+const compact = useMediaQuery('(max-width: 810px)')
 const dirName = ref('')
 const matches = ref<MatchRow[]>([])
 const total = ref(0)
@@ -101,6 +113,18 @@ const lifetime = new AbortController()
 const { signal } = lifetime
 let directory: FileSystemDirectoryHandle | undefined
 let searchRequest: AbortController | undefined
+
+onMounted(async () => {
+    const { scope } = props
+    if (!scope) return
+    total.value = scope.tracks.length
+    scanning.value = true
+    try {
+        await matchScopedTracks(scope, signal, findMatch, row => matches.value.push(row))
+    } finally {
+        scanning.value = false
+    }
+})
 
 onBeforeUnmount(() => {
     lifetime.abort()
@@ -256,10 +280,14 @@ function chooseMatch(song: SongRef) {
 }
 
 async function downloadSelected() {
-    if (busy.value || !directory || !eligible.value.length) return
+    const target = props.scope ?? directory
+    if (busy.value || !target || !eligible.value.length) return
     downloading.value = true
+    if (props.scope) emit('writing', true)
     try {
-        const { done, skipped, failed } = await writeSelected(eligible.value, directory, store.settings.tlyric, signal)
+        const batch = eligible.value
+        const { done, skipped, failed } = await writeSelected(batch, target, store.settings.tlyric, signal)
+        if (props.scope && done) emit('changed', batch.filter(row => row.status === 'done').map(row => row.fileName))
         if (signal.aborted) return
         for (const row of [...selected.value]) {
             if (!canDownload(row)) table.value?.toggleRowSelection(row, false)
@@ -268,22 +296,36 @@ async function downloadSelected() {
             message: '写入 ' + done + '，跳过 ' + skipped + '，失败 ' + failed,
             type: failed ? 'error' : skipped ? 'warning' : 'success'
         })
+    } catch (error) {
+        if (!signal.aborted) ElMessage.error(error instanceof Error ? error.message : '无法写入，请检查文件夹权限')
     } finally {
         downloading.value = false
+        if (props.scope) emit('writing', false)
     }
 }
 </script>
 
 <style scoped>
-#main {
+.folder-lyrics {
     padding: 20px;
     overflow: auto;
     height: 100%;
 }
 
+.folder-lyrics.embedded {
+    display: block;
+    padding: 0;
+    height: auto;
+}
+
+.embedded .body { padding: 0; }
+.range, .path { overflow-wrap: anywhere; }
+.result { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--bd-color); }
+
 .header {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 12px;
 }
 
@@ -297,5 +339,18 @@ async function downloadSelected() {
     align-items: center;
     justify-content: center;
     height: 100%;
+}
+
+@media (max-width: 810px) {
+    .folder-lyrics { padding: 8px; }
+    .body { padding: 4px; }
+    .header { gap: 8px; }
+    .folder-lyrics :deep(.el-table .cell) { padding-inline: 6px; }
+    .folder-lyrics :deep(.el-table .el-button) {
+        display: flex;
+        min-height: 32px;
+        width: 100%;
+        margin: 0;
+    }
 }
 </style>

@@ -1,12 +1,14 @@
 import { computed, ref, shallowRef, watch, type Ref } from 'vue'
 import { isAxiosError } from 'axios'
 import { usePlayerStore, type PlaylistItem } from '@/stores/player'
+import { useLocalLibrary } from '@/stores/local'
 import { fetchLyrics } from '@/services/lyrics.service'
 import { parseLyrics } from '@/utils/lrc'
 import axios from '@/utils/request'
 
 export function usePlayback(fullscreen: Ref<boolean>, quality: () => string) {
   const player = usePlayerStore()
+  const local = useLocalLibrary()
   const url = ref('')
   const cover = ref<string>()
   const error = ref('')
@@ -18,11 +20,42 @@ export function usePlayback(fullscreen: Ref<boolean>, quality: () => string) {
     const song = player.song
     url.value = ''
     error.value = ''
-    cover.value = song?.album.cover
+    cover.value = song?.localKey ? undefined : song?.album.cover
     if (!song) return
     const controller = new AbortController()
     const { signal } = controller
-    onCleanup(() => controller.abort())
+    const blobs: string[] = []
+    onCleanup(() => {
+      controller.abort()
+      for (const src of blobs) URL.revokeObjectURL(src)
+    })
+
+    if (song.localKey) {
+      const key = song.localKey
+      // The library owns the files. Only the current playback owns blob URLs.
+      function objectURL(blob: Blob) {
+        const src = URL.createObjectURL(blob)
+        blobs.push(src)
+        return src
+      }
+      try {
+        const file = await local.file(key)
+        if (signal.aborted) return
+        url.value = objectURL(file)
+      } catch (reason) {
+        if (signal.aborted) return
+        const name = reason instanceof Error ? reason.name : ''
+        error.value = name === 'NotAllowedError' || name === 'SecurityError'
+          ? '请在本地音乐中重新授权文件夹后再播放'
+          : '无法读取本地音频，请在本地音乐中检查授权并重新扫描'
+        return
+      }
+      try {
+        const art = await local.artwork(key)
+        if (!signal.aborted && art) cover.value = objectURL(art)
+      } catch { /* Missing artwork does not prevent playback. */ }
+      return
+    }
 
     if (!cover.value) {
       axios.post<PlaylistItem>('/api/song/detail', { id: song.id }, { signal })
@@ -44,19 +77,21 @@ export function usePlayback(fullscreen: Ref<boolean>, quality: () => string) {
     }
   }, { immediate: true, flush: 'sync' })
 
-  watch([fullscreen, () => player.song?.id], async ([visible, id], _, onCleanup) => {
+  watch([fullscreen, () => player.revision], async ([visible], _, onCleanup) => {
     lyrics.value = parseLyrics({})
     lyricStatus.value = ''
-    if (!visible || !id) return
+    const song = player.song
+    if (!visible || !song) return
     const controller = new AbortController()
     const { signal } = controller
     onCleanup(() => controller.abort())
     lyricStatus.value = '正在加载歌词…'
     try {
-      const data = await fetchLyrics(id, signal)
+      const data = song.localKey ? await local.lyrics(song.localKey) : await fetchLyrics(song.id, signal)
       if (signal.aborted) return
       lyrics.value = parseLyrics(data)
-      lyricStatus.value = lyrics.value.lines.length || lyrics.value.untimed.length ? '' : '暂无歌词'
+      lyricStatus.value = lyrics.value.lines.length || lyrics.value.untimed.length
+        ? '' : song.localKey ? '暂无本地歌词，可在歌曲旁放置同名 .lrc 文件' : '暂无歌词'
     } catch {
       if (!signal.aborted) lyricStatus.value = '歌词加载失败，请重新打开'
     }

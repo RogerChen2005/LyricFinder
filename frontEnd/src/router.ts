@@ -22,6 +22,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'tools', component: tools },
       { path: '/', component: home },
       { path: 'list', component: list },
+      { path: 'local', component: () => import('./local/LibraryPage.vue') },
       { path: 'search/:kind(all|song|album|list|artist)', component: search },
       { path: 'user', component: user },
       { path: 'download', component: download },

@@ -1,13 +1,15 @@
 <template>
-  <main class="batch">
+  <main class="batch" :class="{ embedded: scope }">
     <div class="content">
-      <router-link to="/tools"><ChevronLeft :size="17" />工具</router-link>
+      <router-link v-if="!scope" to="/tools"><ChevronLeft :size="17" />工具</router-link>
       <h1>批量添加封面</h1>
       <p v-if="!supported">请使用桌面版 Chrome 或 Edge，通过 HTTPS 或 localhost 打开此工具。</p>
       <template v-else>
-        <p>只读取所选文件夹中的单曲，不扫描子文件夹。搜索时发送专辑名和歌手，音频留在本机。</p>
+        <p v-if="scope">仅处理「{{ scope.name }}」中选定的 {{ scope.tracks.length }} 首歌曲。搜索时发送专辑名和歌手，音频留在本机。</p>
+        <p v-else>只读取所选文件夹中的单曲，不扫描子文件夹。搜索时发送专辑名和歌手，音频留在本机。</p>
         <div class="bar">
-          <button type="button" class="pick" :disabled="busy" @click="choose()"><FolderOpen :size="17" />选择文件夹</button>
+          <button v-if="!scope" type="button" class="pick" :disabled="busy" @click="choose()"><FolderOpen :size="17" />选择文件夹</button>
+          <button v-else-if="!directory && !busy" type="button" @click="choose(scope.directory)">重新扫描</button>
           <label><input type="checkbox" v-model="skip" :disabled="busy" @change="directory && choose(directory)" />跳过已有封面</label>
           <button v-if="busy" type="button" class="primary" @click="operation?.abort()">停止</button>
           <button v-else class="primary" type="button" :disabled="!count" @click="confirmDialog?.showModal()">
@@ -18,7 +20,7 @@
         <p v-if="message" role="status">{{ message }}</p>
         <p v-if="error" role="alert">{{ error }}</p>
         <p v-if="backup" class="backup"><ShieldCheck :size="16" />备份位置　{{ directory?.name }}/{{ backup }}</p>
-        <div v-if="!directory && !busy" class="intro">
+        <div v-if="!scope && !directory && !busy" class="intro">
           <Images :size="40" :stroke-width="1.3" />
           <h2>先预览，再批量写入</h2>
           <p>选择文件夹后，核对每张专辑的封面。确认后先备份全部勾选的原文件，再逐首替换。</p>
@@ -35,7 +37,7 @@
             <p v-for="item in skipped" :key="item">{{ item }} · 已有封面</p>
           </details>
           <p v-if="groups.length">仅预选专辑和歌手唯一匹配且没有封面的歌曲。点击封面可放大查看。</p>
-          <p v-else>当前文件夹没有需要处理的歌曲。</p>
+          <p v-else>{{ scope ? '所选范围内无可处理的歌曲。' : '当前文件夹没有需要处理的歌曲。' }}</p>
           <article v-for="group in groups" :key="group.key">
             <div class="album">
               <button class="thumb" type="button" :disabled="!group.candidate || !thumbnail(group.candidate.cover_img) || busy" aria-label="预览封面"
@@ -62,9 +64,9 @@
                 选择本组
               </label>
             </div>
-            <label v-for="row in group.tracks" :key="row.file.name" class="track">
+            <label v-for="row in group.tracks" :key="row.path" class="track">
               <input type="checkbox" v-model="row.selected" :disabled="busy || !group.candidate || row.done" />
-              <span>{{ row.file.name }}<small>{{ [group.album, group.artist].filter(Boolean).join(' · ') || row.title }}</small></span>
+              <span>{{ row.path }}<small>{{ [group.album, group.artist].filter(Boolean).join(' · ') || row.title }}</small></span>
               <small v-if="row.done" class="matched">已写入</small>
               <small v-else-if="row.error" class="failed">{{ row.error }}</small>
               <small v-else-if="row.hasCover">已有封面</small>
@@ -74,19 +76,20 @@
       </template>
     </div>
 
-    <dialog ref="chooser" @close="editing = undefined">
+    <dialog ref="chooser" @keydown.esc.stop @close="editing = undefined">
       <div class="dialog-heading"><h2>更换本组封面</h2><button aria-label="关闭" @click="chooser?.close()"><X :size="18" /></button></div>
       <AlbumSearch v-if="editing" :initial="editing.album || editing.tracks[0].title"
         :busy="false" :selected="editing.candidate?.id" @select="setAlbum" />
     </dialog>
-    <dialog ref="large" @close="preview = undefined">
+    <dialog ref="large" @keydown.esc.stop @close="preview = undefined">
       <div class="dialog-heading"><h2>{{ preview?.name }}</h2><button aria-label="关闭" @click="large?.close()"><X :size="18" /></button></div>
       <img v-if="preview" class="large" :src="thumbnail(preview.cover_img, 800)" alt="专辑封面" referrerpolicy="no-referrer" />
       <p>{{ preview?.artist }}</p>
     </dialog>
-    <dialog ref="confirmDialog">
+    <dialog ref="confirmDialog" @keydown.esc.stop>
       <h2>确认替换 {{ count }} 首歌曲的封面？</h2>
       <p>将在「{{ directory?.name }}」内新建备份文件夹，复制并校验全部勾选的原文件，再写入封面并替换原文件。</p>
+      <p v-if="scope">备份保留原有子文件夹结构。</p>
       <p v-if="overwrites" class="warning">其中 {{ overwrites }} 首已包含封面，将替换现有封面。</p>
       <p>请预留至少 {{ Math.ceil(backupBytes / 1024 / 1024) }} MB 备份空间和额外的临时写入空间。</p>
       <div class="actions">
@@ -98,15 +101,18 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, shallowRef, onBeforeUnmount } from 'vue'
+import { computed, ref, shallowRef, onBeforeUnmount, onMounted } from 'vue'
 import { ChevronLeft, Disc3, FolderOpen, Images, Save, Search, ShieldCheck, X } from '@lucide/vue'
 import type { SearchAlbum } from '../../../shared/contracts'
+import { requireWriteAccess, type ToolScope } from '@/local/tool-scope'
 import { canPickDirectory, pickDirectory, isCancelled } from '@/services/files'
 import AlbumSearch from './AlbumSearch.vue'
 import { thumbnail } from './cover'
 import { saveCovers, scanCovers, selection, type CoverGroup } from './batch-cover'
 
-const supported = canPickDirectory()
+const props = defineProps<{ scope?: ToolScope }>()
+const emit = defineEmits<{ changed: [paths: string[]]; writing: [busy: boolean] }>()
+const supported = !!props.scope || canPickDirectory()
 const directory = shallowRef<FileSystemDirectoryHandle>()
 const skip = ref(true)
 const operation = shallowRef<AbortController>()
@@ -131,6 +137,7 @@ const count = computed(() => rows.value.length)
 const overwrites = computed(() => rows.value.filter(row => row.hasCover).length)
 const backupBytes = computed(() => rows.value.reduce((sum, row) => sum + row.file.size, 0))
 const report = (text: string) => { progress.value = text }
+onMounted(() => { if (props.scope) void choose(props.scope.directory) })
 onBeforeUnmount(() => operation.value?.abort())
 
 async function choose(current?: FileSystemDirectoryHandle) {
@@ -149,7 +156,7 @@ async function choose(current?: FileSystemDirectoryHandle) {
     error.value = message.value = ''
     if (!current) backup.value = ''
     progress.value = '正在读取文件夹…'
-    const result = await scanCovers(picked, skip.value, controller.signal, report)
+    const result = await scanCovers(picked, skip.value, controller.signal, report, props.scope?.tracks)
     directory.value = picked
     groups.value = result.groups
     skipped.value = result.skipped
@@ -190,23 +197,35 @@ async function save() {
   confirmDialog.value?.close()
   if (busy.value || !directory.value || !count.value) return
   const controller = new AbortController()
+  const batch = selected.value
   operation.value = controller
   message.value = error.value = ''
   progress.value = '准备备份…'
   try {
-    const { written, failed } = await saveCovers(directory.value, selected.value, controller.signal, report, name => { backup.value = name })
+    if (props.scope) {
+      emit('writing', true)
+      await requireWriteAccess(props.scope.directory)
+    }
+    const { written, failed } = await saveCovers(directory.value, batch, controller.signal, report, name => { backup.value = name })
     message.value = '已写入 ' + written + ' 首，失败 ' + failed + ' 首'
   } catch (e) {
     if (controller.signal.aborted) message.value = '已停止，已完成的文件和备份会保留。'
     else error.value = e instanceof Error ? e.message : '请检查文件夹写入权限'
   } finally {
     operation.value = undefined
+    if (props.scope) {
+      const written = batch.flatMap(group => group.tracks.filter(row => row.done).map(row => row.path))
+      if (written.length) emit('changed', written)
+      emit('writing', false)
+    }
   }
 }
 </script>
 
 <style scoped>
 .batch { height: 100%; overflow: auto; box-sizing: border-box; padding: 30px var(--inset) 60px; }
+.batch.embedded { height: auto; padding: 0; overflow: visible; }
+.batch.embedded .bar { top: 0; }
 .content { max-width: 888px; margin: auto; }
 a, button, label, .bar, .album, .summary, .backup, .dialog-heading, .actions { display: flex; align-items: center; gap: 8px; }
 a, p, summary, .summary span { color: var(--text-color-secondary); font-size: 13px; }
