@@ -69,7 +69,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, shallowRef } from 'vue'
+import { computed, ref } from 'vue'
 import { AudioLines, Disc3, Ellipsis, Heart, ImagePlus, ListEnd, ListMusic, ListPlus, LockKeyhole, Minus, Play, UserRound, Wrench } from '@lucide/vue'
 import { ElMessage } from 'element-plus'
 import { useLocalLibrary } from '@/stores/local'
@@ -101,7 +101,13 @@ const emit = defineEmits<{
 }>()
 const player = usePlayerStore()
 const library = useLocalLibrary()
-const detail = shallowRef<LocalTrack>()
+// A tool can finish refreshing the index after the dialog has opened.
+// Keep just the identity so its cover, lyrics and tags follow the new row.
+const detailKey = ref('')
+const detail = computed<LocalTrack | undefined>({
+  get: () => library.byKey.get(detailKey.value),
+  set: track => { detailKey.value = track?.key ?? '' },
+})
 function next(track: LocalTrack) {
   if (player.song?.localKey === track.key) return ElMessage.info('当前正在播放这首歌')
   player.next(library.asSong(track))

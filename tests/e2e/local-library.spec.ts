@@ -753,10 +753,26 @@ test('the local single-cover editor writes only the chosen nested track and refr
   await button('确认备份并替换').click()
   await expect(page.getByText('已更新封面并保留原文件备份。')).toBeVisible({ timeout: 15000 })
   expect(await operations()).toBe('grant demo.wav demo.wav')
+  // Reopen the detail dialog before the post-write metadata read can finish.
+  await page.evaluate(() => {
+    const original = FileSystemFileHandle.prototype.getFile
+    const gate = new Promise<void>(resolve => window.addEventListener('resume-metadata', () => {
+      FileSystemFileHandle.prototype.getFile = original
+      resolve()
+    }, { once: true }))
+    FileSystemFileHandle.prototype.getFile = async function () {
+      if (this.name === 'demo.wav') await gate
+      return original.call(this)
+    }
+  })
   await button('返回曲库').click()
   await expect(page.getByTestId('local-track')).toHaveCount(2)
   await button('更多操作 Second').click()
+  await expect(page.getByRole('dialog', { name: '歌曲信息' })).toBeVisible()
+  await expect(button('编辑封面')).toBeDisabled()
+  await page.evaluate(() => window.dispatchEvent(new Event('resume-metadata')))
   await expect(page.getByText('内嵌封面', { exact: true })).toBeVisible()
+  await expect(button('编辑封面')).toBeEnabled()
   const files = await recordings(page)
   const backups = Object.keys(files).filter(path => path.includes('LyricFinder-备份-'))
   expect(backups).toEqual([expect.stringMatching(/^Part 1\/LyricFinder-备份-[^/]+\/demo\.wav$/)])
