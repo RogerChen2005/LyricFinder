@@ -96,7 +96,7 @@ import { backupFolder, backupTrack, replaceTrack } from './cover-backup'
 import { requireWriteAccess, trackDirectory, type ToolScope } from '@/local/tool-scope'
 
 const props = defineProps<{ initialFile?: File; scope?: ToolScope }>()
-const emit = defineEmits<{ changed: []; writing: [busy: boolean] }>()
+const emit = defineEmits<{ changed: [paths: string[]]; writing: [busy: boolean] }>()
 const confirmDialog = ref<HTMLDialogElement>()
 const backup = ref('')
 const replaced = ref(false)
@@ -220,7 +220,7 @@ async function replace() {
       const output = await writeArtwork(original, image.blob, signal)
       await replaceTrack(parent, initialFile, original, output, signal)
       replaced.value = true
-      emit('changed')
+      emit('changed', [path])
     })
   } finally {
     emit('writing', false)

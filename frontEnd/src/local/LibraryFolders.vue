@@ -1,9 +1,16 @@
 <template>
   <header class="heading">
-    <div>
-      <h1>本地音乐</h1>
-      <p v-if="library.tracks.length" class="stats">
-        {{ library.tracks.length }} 首 · {{ lengthText(library.tracks) }} · {{ sizeText(totalSize) }}
+    <div class="summary">
+      <h1 class="hide_text" :title="title">{{ title }}</h1>
+      <label v-if="library.roots.length" class="switch">
+        <span class="hide_text">{{ title }}</span><ChevronDown :size="17" />
+        <select aria-label="切换音乐库" :value="rootId || ''" @change="switchRoot(($event.target as HTMLSelectElement).value)">
+          <option value="">全部音乐</option>
+          <option v-for="root in library.roots" :key="root.id" :value="root.id">{{ library.names.get(root.id) }}</option>
+        </select>
+      </label>
+      <p v-if="library.roots.length" class="stats">
+        {{ tracks.length }} 首 · {{ lengthText(tracks) }} · {{ sizeText(totalSize) }}
       </p>
     </div>
     <div v-if="library.roots.length" class="tools">
@@ -40,17 +47,22 @@
     {{ library.progress.total ? library.progress.done + ' / ' + library.progress.total : '查找音频…' }}
     <button class="pill" @click="library.cancel">取消</button>
   </div>
-  <el-dialog v-model="manage" class="local-dialog" title="管理文件夹" width="min(550px, 94vw)" append-to-body
-    @closed="pending = ''">
+  <el-dialog v-model="manage" class="local-dialog" title="管理文件夹" width="min(620px, 94vw)" append-to-body
+    @closed="pending = settings = ''">
     <p>重新扫描可同步新增、变更和移除的歌曲。移除文件夹只清除本地索引和相关收藏、歌单记录，保留磁盘文件。</p>
     <div v-for="root in library.roots" :key="root.id" class="folder">
       <FolderLock v-if="library.locked.has(root.id)" />
       <Folder v-else />
       <div class="folder-meta">
-        <strong>{{ root.name }}</strong>
+        <strong>{{ library.names.get(root.id) }}</strong>
         <small>{{ root.tracks.length }} 首 · {{ library.temporary.has(root.id) ? '临时导入' : new Date(root.scannedAt).toLocaleString() }}</small>
+        <small v-if="root.portable || root.autoRefresh">{{ [root.portable && '随库缓存', root.autoRefresh && '自动检查变动'].filter(Boolean).join(' · ') }}</small>
         <small v-if="root.skipped">跳过 {{ root.skipped }} 个无法读取的文件</small>
       </div>
+      <button v-if="!(root.source instanceof Map)" class="square" :aria-label="'曲库设置 ' + library.names.get(root.id)"
+        title="曲库设置" :aria-expanded="settings === root.id" @click="settings = settings === root.id ? '' : root.id; pending = ''">
+        <Settings2 />
+      </button>
       <button v-if="!(root.source instanceof Map)" :class="library.locked.has(root.id) ? 'pill' : 'square'" :disabled="busy"
         :aria-label="(library.locked.has(root.id) ? '重新授权 ' : '重新扫描 ') + root.name" title="重新扫描"
         @click="refresh(root)">
@@ -61,6 +73,7 @@
         <button class="pill" @click="pending = ''">取消</button>
         <button class="pill problem" :disabled="busy" @click="forget(root.id)">确认移除</button>
       </div>
+      <LibrarySettings v-if="settings === root.id" :root="root" @rebuild="refresh(root, true)" />
     </div>
     <p v-if="library.problem" role="alert" class="notice problem">{{ library.problem }}</p>
     <div v-if="library.progress" class="notice scan" role="status">
@@ -76,7 +89,9 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { AudioLines, FileMusic, FolderCog, FolderLock, FolderPlus, Info, Folder, Trash2, RefreshCw } from '@lucide/vue'
+import { useRouter } from 'vue-router'
+import { AudioLines, ChevronDown, FileMusic, FolderCog, FolderLock, FolderPlus, Info, Folder, Trash2, RefreshCw, Settings2 } from '@lucide/vue'
+import LibrarySettings from './LibrarySettings.vue'
 import { ElMessage } from 'element-plus'
 import { canPickDirectory, pickDirectory, isCancelled } from '@/services/files'
 import { useLocalLibrary } from '@/stores/local'
@@ -84,11 +99,20 @@ import { sizeText, lengthText } from './catalog'
 import type { LibraryRoot } from './types'
 
 const library = useLocalLibrary()
-const emit = defineEmits<{ added: [] }>()
+const router = useRouter()
+function switchRoot(root: string) {
+  void router.push({ path: '/local', query: root ? { root } : {} })
+}
+const props = defineProps<{ rootId?: string }>()
+const emit = defineEmits<{ added: [id: string] }>()
+const settings = ref('')
+const active = computed(() => library.byId.get(props.rootId || ''))
+const title = computed(() => library.names.get(props.rootId || '') || (library.roots.length ? '全部音乐' : '本地音乐'))
+const tracks = computed(() => active.value?.tracks ?? library.tracks)
 const manage = ref(false)
 const picking = ref(false)
 const busy = computed(() => library.scanning || picking.value)
-const totalSize = computed(() => library.tracks.reduce((sum, track) => sum + track.size, 0))
+const totalSize = computed(() => tracks.value.reduce((sum, track) => sum + track.size, 0))
 const pending = ref('')
 const audio = ref<HTMLInputElement>()
 const folder = ref<HTMLInputElement>()
@@ -97,8 +121,13 @@ function report(result: Awaited<ReturnType<typeof library.scan>>, added = false)
   if (!result) return
   const reused = result.reused ? '，复用 ' + result.reused + ' 首' : ''
   const skipped = result.skipped ? '，跳过 ' + result.skipped + ' 个文件' : ''
-  ElMessage.success('扫描完成，共 ' + result.count + ' 首' + reused + skipped)
-  if (added) emit('added')
+  if (result.existing) ElMessage.info('已打开已有曲库，可重新扫描以检查变动')
+  else ElMessage.success(result.cached ? '从随库缓存载入 ' + result.count + ' 首，可重新扫描以检查变动' : '扫描完成，共 ' + result.count + ' 首' + reused + skipped)
+  if (added) {
+    manage.value = false
+    if (result.existing) switchRoot(result.id)
+    else emit('added', result.id)
+  }
 }
 
 async function pick() {
@@ -121,16 +150,17 @@ async function selectFiles(event: Event) {
   if (files.length) report(await library.addFiles(files), true)
 }
 
-async function refresh(root: LibraryRoot) {
+async function refresh(root: LibraryRoot, force = false) {
   pending.value = ''
-  report(await library.refresh(root))
+  if (library.locked.has(root.id)) return library.reconnect(root)
+  report(await library.refresh(root, true, force))
 }
 async function forget(id: string) {
   await library.remove(id)
   pending.value = ''
-  if (!library.roots.length) {
+  if (!library.byId.has(id) && (!library.roots.length || id === props.rootId)) {
     manage.value = false
-    emit('added')
+    emit('added', '')
   }
 }
 </script>
@@ -138,6 +168,16 @@ async function forget(id: string) {
 <style scoped>
 .heading, .tools, .folder, .confirm { display: flex; align-items: center; gap: 9px; }
 .heading { justify-content: space-between; margin-bottom: 22px; flex-wrap: wrap; }
+.summary { min-width: 0; flex: 1; }
+.switch { display: none; }
+.folder .square[aria-expanded=true] { background: var(--surface-hover); color: var(--text-color); }
+@media (max-width: 850px) {
+  .summary:has(.switch) h1 { display: none; }
+  .switch { position: relative; display: inline-flex; max-width: 100%; align-items: center; gap: 6px; font-size: 23px; font-weight: 700; }
+  .switch svg { flex-shrink: 0; }
+  .switch select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+  .switch:focus-within { outline: 1px solid var(--accent); }
+}
 h1 { font-size: 29px; letter-spacing: -.7px; margin: 0; }
 .stats { font-size: 13px; margin: 6px 0 0; color: var(--text-color-secondary); }
 .welcome { text-align: center; padding: clamp(28px, 10vh, 160px) 0 20px; }

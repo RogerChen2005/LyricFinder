@@ -40,10 +40,10 @@
       <p v-if="error" role="alert" class="notice problem">{{ error }}</p>
       <LibraryExport v-else-if="tool === 'export'" :tracks="tracks" :name="scopeName" :folders="rootId ? undefined : folderNames" />
       <DuplicateInspector v-else-if="tool === 'duplicates'" :tracks="tracks" :folders="folderNames" />
-      <TagEditor v-else-if="tool === 'tags' && scope" :scope="scope" @changed="changed = true" @writing="writing = $event" />
+      <TagEditor v-else-if="tool === 'tags' && scope" :scope="scope" @changed="record" @writing="writing = $event" />
       <p v-else-if="tool === 'FolderCover' && !file" role="status">正在读取歌曲…</p>
       <component v-else :is="tools[tool]" :scope="scope" v-bind="tool === 'FolderCover' ? { initialFile: file } : {}"
-        @changed="changed = true" @writing="writing = $event" />
+        @changed="record" @writing="writing = $event" />
     </template>
     <template v-if="tool" #footer>
       <button class="pill primary" :disabled="writing" @click="visible = false">{{ writing ? '正在写入…' : '返回曲库' }}</button>
@@ -71,7 +71,8 @@ const rootId = ref('')
 const input = shallowRef<LocalTrack[]>([])
 const file = shallowRef<File>()
 const writing = ref(false)
-const changed = ref(false)
+const changed = new Set<string>()
+function record(paths: string[]) { for (const path of paths) changed.add(path) }
 const error = ref('')
 const tool = ref<'' | 'BatchCover' | 'FolderLyric' | 'FolderCover' | 'export' | 'duplicates' | 'tags'>('')
 const title = computed(() => scopeName.value + ' · ' + tracks.value.length + ' 首')
@@ -80,19 +81,7 @@ const folders = computed(() => {
   return library.roots.filter(item => ids.has(item.id))
 })
 const root = computed(() => library.byId.get(rootId.value))
-const folderNames = computed(() => {
-  const names = new Map<string, string>()
-  const used = new Set<string>()
-  for (const folder of folders.value) {
-    const base = folder.name || '本地音乐'
-    let name = base
-    let count = 1
-    while (used.has(name)) name = base + ' (' + ++count + ')'
-    used.add(name)
-    names.set(folder.id, name)
-  }
-  return names
-})
+const folderNames = computed(() => library.names)
 const scopeName = computed(() => folderNames.value.get(rootId.value) || '所有文件夹')
 const tracks = computed(() => rootId.value ? input.value.filter(track => track.rootId === rootId.value) : input.value)
 const locked = computed(() => library.locked.has(rootId.value))
@@ -126,10 +115,10 @@ async function start(kind: typeof tool.value) {
 
 function release() {
   const folder = root.value
-  if (changed.value && folder) void library.refresh(folder, false)
+  if (changed.size && folder) void library.afterWrite(folder.id, new Set(changed), tool.value === 'FolderLyric')
   input.value = []
   error.value = tool.value = ''
-  changed.value = false
+  changed.clear()
   file.value = undefined
 }
 onBeforeRouteLeave(() => !writing.value)

@@ -111,7 +111,7 @@ import { thumbnail } from './cover'
 import { saveCovers, scanCovers, selection, type CoverGroup } from './batch-cover'
 
 const props = defineProps<{ scope?: ToolScope }>()
-const emit = defineEmits<{ changed: []; writing: [busy: boolean] }>()
+const emit = defineEmits<{ changed: [paths: string[]]; writing: [busy: boolean] }>()
 const supported = !!props.scope || canPickDirectory()
 const directory = shallowRef<FileSystemDirectoryHandle>()
 const skip = ref(true)
@@ -214,7 +214,8 @@ async function save() {
   } finally {
     operation.value = undefined
     if (props.scope) {
-      if (batch.some(group => group.tracks.some(row => row.done))) emit('changed')
+      const written = batch.flatMap(group => group.tracks.filter(row => row.done).map(row => row.path))
+      if (written.length) emit('changed', written)
       emit('writing', false)
     }
   }

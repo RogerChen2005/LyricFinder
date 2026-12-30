@@ -13,7 +13,7 @@
       <div class="info">
         <div class="hide_text title" :title="player.song?.title">{{ player.song?.title || '未播放歌曲' }}</div>
         <div v-if="player.song" class="hide_text byline">
-          <router-link v-if="localKey" to="/local" class="local-badge">本地</router-link>
+          <router-link v-if="localKey" :to="libraryLink(localKey)" class="local-badge">本地</router-link>
           <template v-for="(artist, i) in player.song.artists" :key="artist.id">
             <span v-if="i"> / </span>
             <router-link :to="detailLink('artist', artist, localKey)">{{ artist.name }}</router-link>
@@ -57,14 +57,14 @@
           <div class="info">
             <h1 class="hide_text" :title="player.song?.title">{{ player.song?.title }}</h1>
             <div class="byline hide_text">
-              <router-link v-if="localKey" to="/local" class="local-badge" @click="fullscreen = false">本地</router-link>
+              <router-link v-if="localKey" :to="libraryLink(localKey)" class="local-badge" @click="fullscreen = false">本地</router-link>
               <template v-for="(artist, i) in player.song?.artists" :key="artist.id">
                 <span v-if="i"> / </span>
                 <router-link :to="detailLink('artist', artist, localKey)" @click="fullscreen = false">{{ artist.name }}</router-link>
               </template>
               <template v-if="album?.name">
                 <span> · </span>
-                <router-link :to="detailLink('album', album, localKey)" @click="fullscreen = false">{{ album.name }}</router-link>
+                <router-link :to="detailLink('album', album, localKey, player.song?.localAlbumArtist)" @click="fullscreen = false">{{ album.name }}</router-link>
               </template>
             </div>
           </div>
@@ -107,7 +107,7 @@ import { useSessionStore } from '@/stores/session'
 import { useLikesStore } from '@/stores/likes'
 import { ElMessage } from 'element-plus'
 import { useAppStore } from '@/stores'
-import { detailLink, usePlayerStore } from '@/stores/player'
+import { detailLink, libraryLink, usePlayerStore } from '@/stores/player'
 import { useLocalLibrary } from '@/stores/local'
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import { usePlayback } from '@/composables/usePlayback'

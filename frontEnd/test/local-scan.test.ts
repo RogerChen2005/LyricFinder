@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { readLocalArtwork, readLocalFile, readLocalLyrics, scanLibrary } from '../src/local/scan'
+import { readLocalArtwork, readLocalFile, readLocalLyrics, refreshWritten, scanLibrary } from '../src/local/scan'
 import { parseLyrics } from '../src/utils/lrc'
 
 const signal = new AbortController().signal
@@ -68,6 +68,42 @@ it('scans recursively without writes, ignores backup folders and skips invalid f
   expect(nested.getFileHandle).toHaveBeenCalledWith(file.name)
   expect(await readLocalLyrics(source, track)).toEqual({ lyric: 'hello' })
   expect((await readLocalArtwork(source, track))?.type).toBe('image/jpeg')
+})
+
+it('ignores portable cache directories in handle and file imports, including on a forced rebuild', async () => {
+  const file = wav('Demo.wav')
+  const nested = directory('Album', file, directory('.lf_cache', file))
+  const { tracks } = await scanLibrary('r', directory('Music', nested), [], signal, vi.fn())
+  expect(tracks.map(t => t.path)).toEqual(['Album/Demo.wav'])
+  const files = new Map([['Album/Demo.wav', file], ['Album/.LF_CACHE/Demo.wav', file]])
+  const rebuilt = await scanLibrary('r', files, tracks, signal, vi.fn(), true)
+  expect(rebuilt.tracks).toEqual(tracks)
+  expect(rebuilt.reused).toBe(0)
+})
+
+it('re-reads only changed rows after tool writes, even if file time did not change', async () => {
+  const source = new Map([['a/demo.wav', wav('demo.wav')], ['b/demo.wav', wav('demo.wav')]])
+  const { tracks } = await scanLibrary('r', source, [], signal, vi.fn())
+  source.set('b/demo.wav', wav('demo.wav', true))
+  const access = vi.spyOn(source, 'get')
+  const updates = await refreshWritten(source, tracks, new Set(['b/demo.wav']), false)
+  expect(access).toHaveBeenCalledExactlyOnceWith('b/demo.wav')
+  expect(updates.tracks[0]).toBe(tracks[0])
+  expect(updates.tracks[1]).toMatchObject({ title: 'Test', embeddedCover: true })
+  const lyrics = await refreshWritten(source, updates.tracks, new Set(['a/demo.wav']), true)
+  expect(lyrics.tracks[0]).toMatchObject({ lyricPath: 'a/demo.lrc', hasLyrics: true })
+  expect(lyrics.tracks[1].lyricPath).toBeUndefined()
+  expect(access).toHaveBeenCalledTimes(1)
+})
+
+it('updates the thumbnail fingerprint when only the external cover changes', async () => {
+  const source = new Map([['demo.wav', wav('demo.wav')], ['cover.jpg', new File(['a'], 'cover.jpg', { lastModified: 3 })]])
+  const { tracks } = await scanLibrary('r', source, [], signal, vi.fn())
+  expect(tracks[0].coverModified).toBe(3)
+  source.set('cover.jpg', new File(['b'], 'cover.jpg', { lastModified: 5 }))
+  const refreshed = await scanLibrary('r', source, tracks, signal, vi.fn())
+  expect(refreshed.tracks[0].coverModified).toBe(5)
+  expect(refreshed.reused).toBe(1)
 })
 
 it('reads embedded artwork and synced lyrics on demand and prefers same-name LRC', async () => {

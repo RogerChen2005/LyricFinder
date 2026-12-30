@@ -4,12 +4,16 @@ import { computed, ref } from 'vue'
 import type { SongRef } from '../../../shared/contracts'
 
 // Keep file identity separate from the numeric IDs used by online endpoints.
-export type PlaylistItem = SongRef & { localKey?: string }
+export type PlaylistItem = SongRef & { localKey?: string; localAlbumArtist?: string }
 export const trackKey = (item: PlaylistItem) => item.localKey ?? item.id
 
-export function detailLink(kind: 'artist' | 'album', item: { name: string; id: number }, localKey?: string) {
+export function libraryLink(key: string) {
+  return { path: '/local', query: key.includes('/') ? { root: key.split('/', 1)[0] } : {} }
+}
+
+export function detailLink(kind: 'artist' | 'album', item: { name: string; id: number }, localKey?: string, by?: string) {
   return localKey
-    ? { path: '/local', query: { [kind]: item.name } }
+    ? { path: '/local', query: { ...libraryLink(localKey).query, [kind]: item.name, ...(by ? { by } : {}) } }
     : { path: '/' + kind, query: { id: item.id } }
 }
 

@@ -67,8 +67,32 @@
 .library .detail, .library .bar, .library .sort, .local-dialog .new, .local-dialog .choices button {
   display: flex; align-items: center; gap: 8px;
 }
-.library .detail { margin-top: 16px; }
-.library .detail h2 { font-size: 20px; }
+.library .detail { margin-top: 20px; gap: 14px; }
+.library .detail h2 { font-size: clamp(20px, 2.1vw, 31px); line-height: 1.3; }
+.library .detail .portrait { width: clamp(88px, 10vw, 136px); flex-shrink: 0; aspect-ratio: 1; overflow: hidden; border-radius: 16px; box-shadow: var(--shadow-sm); }
+.library .detail .round { border-radius: 50%; }
+.library .detail-summary { display: grid; min-width: 0; gap: 7px; flex: 1; }
+.library .detail-summary button { justify-self: start; max-width: 100%; }
+.library .detail-summary button:hover, .library .crumbs button:hover { text-decoration: underline; }
+.library .artist-albums, .library .crumbs { display: flex; gap: 10px; margin: 16px 0; align-items: center; }
+.library .artist-albums { overflow-x: auto; padding-bottom: 5px; }
+.library .artist-albums button, .library .folder-cards button {
+  display: flex; align-items: center; gap: 10px; background: var(--surface); border-radius: 12px; text-align: left;
+}
+.library .artist-albums button { flex-shrink: 0; max-width: min(220px, 70vw); padding-right: 14px; overflow: hidden; }
+.library .artist-albums .thumb { width: 52px; height: 52px; flex-shrink: 0; }
+.library .crumbs { flex-wrap: wrap; gap: 4px; font-size: 14px; color: var(--text-color-secondary); }
+.library .crumbs button:not(.square) { padding: 7px; overflow-wrap: anywhere; }
+.library .crumbs button:last-child { color: var(--text-color); font-weight: 600; }
+.library .folder-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 12px; margin: 18px 0; }
+.library .folder-cards button { min-width: 0; padding: 16px; }
+.library .folder-cards small { margin-left: auto; color: var(--text-color-secondary); white-space: nowrap; }
+.library .folder-cards svg { flex-shrink: 0; color: var(--accent); }
+.library :is(.folder-cards, .artist-albums) button:hover { background: var(--surface-hover); }
+.local-dialog .column-options { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 16px; }
+.local-dialog .column-options label { display: flex; align-items: center; gap: 9px; cursor: pointer; padding: 9px; }
+.local-dialog .column-options input { width: 17px; height: 17px; }
+.local-dialog .el-dialog__footer .pill + .pill { margin-left: 8px; }
 .library .detail span, .library .bar { font-size: 13px; color: var(--text-color-secondary); }
 .library .bar { margin: 20px 0 8px; flex-wrap: wrap; min-height: 39px; }
 .library .bar .push { flex: 1; }
@@ -107,12 +131,27 @@
   .library .tabs { gap: 18px; }
   .library .tabs button { font-size: 14px; }
   .library .bar { gap: 2px; margin-top: 15px; }
+  .library .detail { gap: 8px; }
+  .library .detail .portrait { width: 68px; border-radius: 10px; }
+  .library .detail .round { border-radius: 50%; }
+  .library .detail .square { width: 30px; }
+  .library .detail-summary { gap: 4px; }
+  .library .detail-summary h2 { font-size: 17px; }
+  .library .detail-summary span { font-size: 12px; }
   .library .bar .count { display: none; }
   .library .bar .organize span { display: none; }
   .library .bar .primary { padding-inline: 13px; }
   .library .sort { gap: 2px; }
   .library .sort svg { display: none; }
   .library .groups { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 19px 13px; }
+}
+@media (max-width: 465px) {
+  .library .bar .sort { position: relative; width: 34px; height: 39px; justify-content: center; }
+  .library .bar .sort:focus-within { outline: 1px solid var(--accent); border-radius: 16px; }
+  .library .bar .sort svg { display: block; }
+  .library .bar .sort select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+  .library .bar .square, .library .bar .organize { min-width: 34px; width: 34px; padding-inline: 0; }
+  .library .bar .primary { padding-inline: 10px; }
 }
 @media (max-width: 385px) {
   .library .tabs { gap: 12px; }
@@ -122,7 +161,8 @@
   .library .sort select { font-size: 12px; }
 }
 @media (max-width: 365px) {
-  .library .bar .all { display: none; }
+  .library .bar .play-all { width: 40px; }
+  .library .bar .play-all span { display: none; }
   .library .bar .push { display: none; }
   .library .bar .sort { margin-left: auto; }
 }

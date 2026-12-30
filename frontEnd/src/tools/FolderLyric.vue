@@ -96,7 +96,7 @@ import { canPickDirectory, isCancelled, lyricFileName, pickDirectory, runBatch }
 import { canDownload, matchScopedTracks, matchTrack, writeSelected, type MatchRow } from './folder-lyrics'
 
 const props = defineProps<{ scope?: ToolScope }>()
-const emit = defineEmits<{ changed: []; writing: [active: boolean] }>()
+const emit = defineEmits<{ changed: [paths: string[]]; writing: [active: boolean] }>()
 const store = useAppStore()
 const supported = !!props.scope || canPickDirectory()
 const compact = useMediaQuery('(max-width: 810px)')
@@ -285,8 +285,9 @@ async function downloadSelected() {
     downloading.value = true
     if (props.scope) emit('writing', true)
     try {
-        const { done, skipped, failed } = await writeSelected(eligible.value, target, store.settings.tlyric, signal)
-        if (props.scope && done) emit('changed')
+        const batch = eligible.value
+        const { done, skipped, failed } = await writeSelected(batch, target, store.settings.tlyric, signal)
+        if (props.scope && done) emit('changed', batch.filter(row => row.status === 'done').map(row => row.fileName))
         if (signal.aborted) return
         for (const row of [...selected.value]) {
             if (!canDownload(row)) table.value?.toggleRowSelection(row, false)

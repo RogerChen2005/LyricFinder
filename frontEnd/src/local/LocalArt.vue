@@ -26,20 +26,20 @@ onMounted(() => {
 })
 onUnmounted(() => observer?.disconnect())
 
-watch(() => {
+watch([() => props.trackKey, () => {
   if (!visible.value) return
   const track = library.byKey.get(props.trackKey)
-  if (track?.hasCover && !library.locked.has(track.rootId)) return track
-}, async (track, _, cleanup) => {
+  if (track?.hasCover && !library.locked.has(track.rootId)) return library.byId.get(track.rootId)
+}], async ([key, root], _, cleanup) => {
   src.value = ''
-  if (!track) return
+  if (!root) return
   let cancelled = false
   let url = ''
   cleanup(() => {
     cancelled = true
     if (url) URL.revokeObjectURL(url)
   })
-  const blob = await library.artwork(track.key).catch(() => undefined)
+  const blob = await library.thumbnail(key).catch(() => undefined)
   if (blob && !cancelled) src.value = url = URL.createObjectURL(blob)
 })
 </script>

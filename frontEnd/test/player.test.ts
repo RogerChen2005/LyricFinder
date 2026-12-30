@@ -87,6 +87,9 @@ describe('playback', () => {
     const item = { name: '音 & 声', id: 7 }
     expect(detailLink('artist', item, 'a')).toEqual({ path: '/local', query: { artist: item.name } })
     expect(detailLink('album', item, 'a')).toEqual({ path: '/local', query: { album: item.name } })
+    expect(detailLink('album', item, 'a/Music/song.flac', 'Artist')).toEqual({
+      path: '/local', query: { root: 'a', album: item.name, by: 'Artist' },
+    })
     expect(detailLink('album', item)).toEqual({ path: '/album', query: { id: 7 } })
   })
 

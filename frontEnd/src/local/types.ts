@@ -22,6 +22,7 @@ export interface LocalTrack {
   embeddedLyrics?: boolean
   lyricPath?: string
   coverPath?: string
+  coverModified?: number
   bitrate?: number
   sampleRate?: number
   bitsPerSample?: number
@@ -34,11 +35,16 @@ export interface LibraryRoot {
   source: LocalSource
   tracks: LocalTrack[]
   scannedAt: number
+  addedAt?: number
   skipped: number
+  portable?: boolean
+  portableAt?: number
+  autoRefresh?: boolean
 }
 
 export interface LocalList {
   id: string
+  rootId?: string
   name: string
   keys: string[]
 }

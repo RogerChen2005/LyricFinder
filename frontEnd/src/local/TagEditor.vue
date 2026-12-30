@@ -60,7 +60,7 @@ import type { ToolScope } from './tool-scope'
 import { previewTags, saveTags, selectedTags, tagKeys, tagLabels, type TagKey, type TagValues } from './tags'
 
 const props = defineProps<{ scope: ToolScope }>()
-const emit = defineEmits<{ changed: []; writing: [busy: boolean] }>()
+const emit = defineEmits<{ changed: [paths: string[]]; writing: [busy: boolean] }>()
 const initial = {} as TagValues
 const placeholders = {} as TagValues
 for (const key of tagKeys) {
@@ -127,7 +127,7 @@ async function save() {
     if (!controller.signal.aborted && !error.value) message.value = '已写入 ' + count + ' 首，失败 ' + failed + ' 首'
     if (count) {
       finished.value = true
-      emit('changed')
+      emit('changed', rows.filter(row => row.done).map(row => row.path))
     }
     operation.value = undefined
     emit('writing', false)

@@ -31,14 +31,14 @@
             <button :aria-label="'播放 ' + row.title" :aria-current="player.position === index"
               class="track-name hide_text" :title="row.title" @click="player.select(index)">{{ row.title }}</button>
             <div class="hide_text">
-              <router-link v-if="row.localKey" to="/local" class="local-badge" @click="navigate">本地</router-link>
+              <router-link v-if="row.localKey" :to="libraryLink(row.localKey)" class="local-badge" @click="navigate">本地</router-link>
               <template v-for="(artist, i) in row.artists" :key="artist.id">
                 <span v-if="i"> / </span>
                 <router-link :to="detailLink('artist', artist, row.localKey)" @click="navigate">{{ artist.name }}</router-link>
               </template>
               <template v-if="row.album.name">
                 <span> · </span>
-                <router-link :to="detailLink('album', row.album, row.localKey)" @click="navigate">{{ row.album.name }}</router-link>
+                <router-link :to="detailLink('album', row.album, row.localKey, row.localAlbumArtist)" @click="navigate">{{ row.album.name }}</router-link>
               </template>
             </div>
           </div>
@@ -60,7 +60,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { detailLink, trackKey, usePlayerStore } from '@/stores/player'
+import { detailLink, libraryLink, trackKey, usePlayerStore } from '@/stores/player'
 import LocalArt from '@/local/LocalArt.vue'
 import CDrawer from './UI/CDrawer.vue'
 

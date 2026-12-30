@@ -1,11 +1,11 @@
-import { runBatch } from '@/services/files'
+import { lyricFileName, runBatch } from '@/services/files'
 import type { Lyrics } from '@/utils/lrc'
 import type { LocalSource, LocalTrack } from './types'
 import { embeddedArtwork, embeddedLyrics, externalArtwork, externalLyrics, readTags } from './media'
 
 const audio = /\.(?:mp3|flac|m4a|wav|ogg|opus|aac|oga|webm)$/i
 const imageExtensions = ['jpg', 'jpeg', 'png', 'webp', 'gif']
-const backups = /^LyricFinder-备份-/
+const ignored = /^(?:LyricFinder-备份-|\.lf_cache$)/i
 
 export async function readLocalFile(source: LocalSource, path: string): Promise<File> {
   if (source instanceof Map) {
@@ -51,7 +51,7 @@ async function discover(source: LocalSource, signal: AbortSignal) {
     for await (const entry of directory.values()) {
       signal.throwIfAborted()
       if (entry.kind === 'file') add(prefix + entry.name, entry as FileSystemFileHandle)
-      else if (!backups.test(entry.name)) {
+      else if (!ignored.test(entry.name)) {
         await visit(entry as FileSystemDirectoryHandle, prefix + entry.name + '/')
       }
     }
@@ -59,7 +59,7 @@ async function discover(source: LocalSource, signal: AbortSignal) {
   if (source instanceof Map) {
     for (const [path, file] of source) {
       signal.throwIfAborted()
-      if (!path.split('/').slice(0, -1).some(part => backups.test(part))) add(path, file)
+      if (!path.split('/').slice(0, -1).some(part => ignored.test(part))) add(path, file)
     }
   } else {
     await visit(source, '')
@@ -70,12 +70,18 @@ async function discover(source: LocalSource, signal: AbortSignal) {
 export async function scanLibrary(
   rootId: string, source: LocalSource, previous: LocalTrack[], signal: AbortSignal,
   progress: (done: number, total: number) => void,
+  force = false,
 ) {
   signal.throwIfAborted()
   const { songs, files } = await discover(source, signal)
   signal.throwIfAborted()
   const existing = new Map(previous.filter(t => t.rootId === rootId).map(t => [t.path, t]))
   const tracks: LocalTrack[] = []
+  const covers = new Map<string, Promise<number | undefined>>()
+  function coverStamp(path: string) {
+    if (!covers.has(path)) covers.set(path, readLocalFile(source, path).then(file => file.lastModified).catch(() => undefined))
+    return covers.get(path)!
+  }
   let done = 0
   let skipped = 0
   let reused = 0
@@ -87,13 +93,14 @@ export async function scanLibrary(
     try {
       const file = 'getFile' in item ? await item.getFile() : item
       if (signal.aborted) return
-      const unchanged = prior?.size === file.size && prior.modified === file.lastModified
+      const unchanged = !force && prior?.size === file.size && prior.modified === file.lastModified
       const tags = unchanged ? prior : await readTags(file)
       if (unchanged) reused++
       const { lyricPath, coverPath } = sidecars(path, files)
+      const coverModified = coverPath ? await coverStamp(coverPath) : undefined
       tracks.push({
         ...tags, rootId, path, key: rootId + '/' + path, size: file.size, modified: file.lastModified,
-        lyricPath, coverPath, hasCover: !!(tags.embeddedCover || coverPath),
+        lyricPath, coverPath, coverModified, hasCover: !!(tags.embeddedCover || coverPath),
         hasLyrics: !!(tags.embeddedLyrics || lyricPath),
       })
     } catch (error) {
@@ -112,6 +119,29 @@ export async function scanLibrary(
   const collator = new Intl.Collator('zh-CN', { numeric: true })
   tracks.sort((a, b) => collator.compare(a.path, b.path))
   return { tracks, skipped, reused }
+}
+
+// Tool callbacks report successful writes, so no folder enumeration is needed.
+export async function refreshWritten(source: LocalSource, original: LocalTrack[], paths: Set<string>, lyrics: boolean) {
+  const changed = new Map<string, LocalTrack>()
+  let failed = 0
+  const sidecars = lyrics && new Set([...paths].map(path => lyricFileName(path)))
+  const rows = original.filter(t => paths.has(t.path) || (sidecars && sidecars.has(lyricFileName(t.path))))
+  await runBatch(rows, async row => {
+    if (lyrics) {
+      changed.set(row.key, { ...row, lyricPath: lyricFileName(row.path), hasLyrics: true })
+      return
+    }
+    try {
+      const file = await readLocalFile(source, row.path)
+      const tags = await readTags(file)
+      changed.set(row.key, {
+        ...row, ...tags, size: file.size, modified: file.lastModified,
+        hasCover: !!(tags.embeddedCover || row.coverPath), hasLyrics: !!(tags.embeddedLyrics || row.lyricPath),
+      })
+    } catch { failed++ }
+  })
+  return { tracks: original.map(row => changed.get(row.key) ?? row), failed }
 }
 
 export async function readLocalArtwork(source: LocalSource, track: LocalTrack): Promise<Blob | undefined> {

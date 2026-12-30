@@ -1,8 +1,7 @@
 <template>
-  <div class="tracks">
-    <div class="columns labels" aria-hidden="true">
-      <span></span><span>歌曲</span><span class="album">专辑</span><span class="format">格式</span>
-      <span class="time">时长</span><span></span>
+  <div class="tracks" :class="{ wall }" :style="{ '--columns': layout }">
+    <div v-if="!wall" class="columns labels" aria-hidden="true">
+      <span></span><span>歌曲</span><span v-for="key in columns" :key="key">{{ columnLabels[key] }}</span><span></span>
     </div>
     <div v-for="(track, i) in tracks" :key="track.key" class="columns track" data-testid="local-track"
       :class="{ active: player.song?.localKey === track.key, selected: selected.has(track.key), locked: library.locked.has(track.rootId) }">
@@ -19,11 +18,15 @@
         <span class="metadata">
           <strong class="hide_text">{{ track.title }}</strong>
           <small class="hide_text">{{ artistName(track) }}<template v-if="track.hasLyrics"><span class="tag">词</span></template></small>
+          <small v-if="!wall && columns.length" class="compact hide_text">{{ compactText(track) }}</small>
         </span>
       </button>
-      <button class="album hide_text" :title="albumName(track)" @click="emit('album', track)">{{ albumName(track) }}</button>
-      <span class="format">{{ track.format }}</span>
-      <span class="time">{{ duration(track.duration) }}</span>
+      <template v-if="!wall">
+        <template v-for="key in columns" :key="key">
+          <button v-if="key === 'album'" class="album field hide_text" :title="albumName(track)" @click="emit('album', track)">{{ albumName(track) }}</button>
+          <span v-else class="field hide_text" :title="cell(track, key)">{{ cell(track, key) }}</span>
+        </template>
+      </template>
       <div class="actions">
         <button class="square" :title="library.isFavorite(track.key) ? '取消收藏' : '收藏'"
           :aria-label="(library.isFavorite(track.key) ? '取消收藏 ' : '收藏 ') + track.title"
@@ -66,17 +69,31 @@
 </template>
 
 <script setup lang="ts">
-import { shallowRef } from 'vue'
+import { computed, shallowRef } from 'vue'
 import { AudioLines, Disc3, Ellipsis, Heart, ImagePlus, ListEnd, ListMusic, ListPlus, LockKeyhole, Minus, Play, UserRound, Wrench } from '@lucide/vue'
 import { ElMessage } from 'element-plus'
 import { useLocalLibrary } from '@/stores/local'
 import { usePlayerStore } from '@/stores/player'
-import { albumName, artistName, duration, sizeText } from './catalog'
+import { albumName, artistName, duration, sizeText, columnText, columnLabels, type Column } from './catalog'
 import LocalArt from './LocalArt.vue'
 import type { LocalTrack } from './types'
 import { canEditCover } from './tool-scope'
 
-defineProps<{ tracks: LocalTrack[]; offset: number; selecting: boolean; selected: Set<string>; list: boolean }>()
+const props = defineProps<{
+  tracks: LocalTrack[]; offset: number; selecting: boolean; selected: Set<string>
+  list: boolean; wall: boolean; columns: Column[]
+}>()
+const widths: Partial<Record<Column, string>> = {
+  album: 'minmax(102px,1fr)', path: 'minmax(180px,1.2fr)', genre: 'minmax(88px,.8fr)',
+  bitrate: '85px', sampleRate: '80px', size: '75px', track: '40px', year: '46px',
+}
+const layout = computed(() => ['26px', 'minmax(150px,1.45fr)', ...props.columns.map(key => widths[key] ?? '62px'), '110px'].join(' '))
+function cell(track: LocalTrack, key: Column) {
+  return columnText(track, key, key === 'count' ? library.history[track.key]?.count : 0)
+}
+function compactText(track: LocalTrack) {
+  return props.columns.map(key => cell(track, key)).join(' · ')
+}
 const emit = defineEmits<{
   play: [track: LocalTrack]; album: [track: LocalTrack]; artist: [track: LocalTrack]; toggle: [key: string]
   enqueue: [tracks: LocalTrack[]]; addList: [tracks: LocalTrack[]]; removeList: [tracks: LocalTrack[]]
@@ -98,24 +115,25 @@ function technical(track: LocalTrack) {
 </script>
 
 <style scoped>
+.tracks { overflow-x: auto; }
 .columns {
-  display: grid; grid-template-columns: 30px minmax(0, 1.45fr) minmax(0, 1fr) 66px 54px 114px;
+  display: grid; grid-template-columns: var(--columns);
   column-gap: 14px; align-items: center; padding: 9px 12px; color: var(--text-color-secondary); font-size: 14px;
 }
 .labels { color: var(--text-color-tertiary); font-size: 12px; border-bottom: 1px solid var(--bd-color); padding-block: 12px; }
 .track { border-radius: 12px; }
 .track:hover, .track.selected { background: var(--surface-hover); }
 .track.active { background: var(--accent-subtle); }
-.number, .time { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--text-color-tertiary); }
+.number, .field { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--text-color-tertiary); }
 .number { display: grid; place-items: center; }
-.time { text-align: right; }
-.format { font-size: 12px; color: var(--text-color-tertiary); }
+.compact { display: none; }
+.field { min-width: 0; color: var(--text-color-secondary); }
 .song, .details { display: flex; align-items: center; gap: 12px; text-align: left; min-width: 0; }
 .tracks .album { min-width: 0; text-align: left; }
 button.album:hover { text-decoration: underline; }
 .tile { position: relative; width: 46px; height: 46px; overflow: hidden; flex-shrink: 0; border-radius: 9px; }
 .tile .hover { display: none; }
-.song:hover .hover { display: block; position: absolute; inset: 0; margin: auto; color: white; box-shadow: 0 0 0 40px #0006; background: #0006; }
+.song:hover .hover { display: block; position: absolute; inset: 0; margin: auto; color: white; box-shadow: 0 0 0 150px #0006; background: #0006; }
 .metadata { min-width: 0; display: grid; gap: 4px; }
 strong { font-size: 15px; font-weight: 570; color: var(--text-color); }
 .active strong, .active .number { color: var(--accent); }
@@ -135,17 +153,28 @@ dt { color: var(--text-color-secondary); }
 dd { margin: 0; overflow-wrap: anywhere; }
 .menu { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .menu .pill { padding-inline: 4px; font-size: 13px; }
-@media (max-width: 980px) {
-  .columns { grid-template-columns: 26px minmax(0, 1.5fr) minmax(0, 1fr) 48px 110px; gap: 8px; padding-inline: 6px; }
-  .format { display: none; }
+.wall {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  margin-top: 14px; gap: 14px;
 }
-@media (max-width: 700px) {
-  .columns { grid-template-columns: auto minmax(0, 1fr) 42px 80px; gap: 4px; padding-inline: 0; }
-  .columns .next, .album, .labels, .number { display: none; }
+.wall .track { display: flex; flex-direction: column; align-items: stretch; padding: 7px; position: relative; min-width: 0; }
+.wall .tile { width: 100%; height: auto; aspect-ratio: 1; border-radius: 12px; }
+.wall .song { flex-direction: column; gap: 10px; align-items: stretch; }
+.wall .number, .wall input { position: absolute; top: 14px; left: 14px; z-index: 1; }
+.wall .number { padding: 4px 7px; border-radius: 9px; font-size: 11px; background: #111a; color: #fff; pointer-events: none; }
+.wall .actions { justify-content: space-between; }
+@media (max-width: 980px) {
+  .columns { gap: 8px; padding-inline: 6px; }
+}
+@media (max-width: 730px) {
+  .columns { grid-template-columns: auto minmax(0, 1fr) 80px; gap: 4px; padding-inline: 0; }
+  .tracks:not(.wall) .next, .columns .field, .labels, .number { display: none; }
   .actions .square { width: 39px; height: 42px; }
   .song { grid-column: 2; gap: 9px; }
-  .time { font-size: 11px; }
+  .compact { display: block; font-size: 11px; color: var(--text-color-tertiary); }
   .tracks { margin-top: 9px; }
+  .wall { grid-template-columns: repeat(auto-fill, minmax(125px, 1fr)); gap: 9px; }
+  .wall .track { padding: 5px; }
   .track { padding-block: 7px; }
   .tile { width: 42px; height: 42px; }
   strong { font-size: 14px; }

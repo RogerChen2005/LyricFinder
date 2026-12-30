@@ -13,6 +13,13 @@ export async function canRead(source: LocalSource, prompt = false) {
   return !check || await check.call(handle, { mode: 'read' }) === 'granted'
 }
 
+export async function canWrite(source: FileSystemDirectoryHandle) {
+  const handle = source as FileSystemDirectoryHandle & {
+    queryPermission?: (descriptor: { mode: 'readwrite' }) => Promise<PermissionState>
+  }
+  return !!handle.queryPermission && await handle.queryPermission({ mode: 'readwrite' }) === 'granted'
+}
+
 export function temporaryFiles(files: File[]) {
   const selection = new Map<string, File>()
   let name = ''

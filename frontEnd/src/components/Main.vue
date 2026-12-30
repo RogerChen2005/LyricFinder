@@ -6,12 +6,24 @@
         <span>LyricFinder</span>
       </div>
       <nav id="nav">
-        <router-link v-for="item in navItems" :key="item.path" :to="item.path"
-          :class="{ active: currentPath === item.path }" :title="item.label" :aria-label="item.label">
-          <app-icon :name="item.icon" :color="currentPath === item.path ? 'var(--accent)' : 'var(--text-color-secondary)'" />
-          <span>{{ item.label }}</span>
-          <el-badge v-if="item.badge" :value="store.queue?.length" :hidden="store.queue?.length === 0" />
-        </router-link>
+        <template v-for="item in navItems" :key="item.path">
+          <router-link :to="item.path"
+            :class="{ active: currentPath === item.path }" :title="item.label" :aria-label="item.label">
+            <app-icon :name="item.icon" :color="currentPath === item.path ? 'var(--accent)' : 'var(--text-color-secondary)'" />
+            <span>{{ item.label }}</span>
+            <el-badge v-if="item.badge" :value="store.queue?.length" :hidden="store.queue?.length === 0" />
+          </router-link>
+          <div v-if="item.path === '/local' && currentPath === '/local' && library.roots.length" class="roots" aria-label="切换音乐库">
+            <router-link to="/local" :class="{ chosen: !route.query.root }" aria-label="全部音乐">
+              <LibraryBig /><span>全部音乐</span><small>{{ library.tracks.length }}</small>
+            </router-link>
+            <router-link v-for="root in library.roots" :key="root.id" :to="{ path: '/local', query: { root: root.id } }"
+              :class="{ chosen: route.query.root === root.id }" :aria-label="library.names.get(root.id)" :title="library.names.get(root.id)">
+              <FolderLock v-if="library.locked.has(root.id)" /><Folder v-else />
+              <span>{{ library.names.get(root.id) }}</span><small>{{ root.tracks.length }}</small>
+            </router-link>
+          </div>
+        </template>
       </nav>
     </aside>
     <div id="content-area">
@@ -42,6 +54,7 @@
 <script setup lang="ts">
 import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { Folder, FolderLock, LibraryBig } from '@lucide/vue'
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useSessionStore } from '@/stores/session'
 import { useLocalLibrary } from '@/stores/local'
@@ -191,7 +204,13 @@ function search(event: KeyboardEvent) {
   text-decoration: none;
   position: relative;
 }
-#nav a:nth-last-child(2) { margin-top: auto; }
+#nav > a:nth-last-child(2) { margin-top: auto; }
+.roots { padding: 0 0 0 12px; max-height: 30vh; overflow-y: auto; }
+#nav .roots a { gap: 8px; height: 35px; padding: 0 12px; font-size: 13px; border-radius: 10px; }
+#nav .roots .chosen { color: var(--text-color); background: var(--surface); font-weight: 650; }
+.roots svg { flex: none; width: 15px; }
+.roots span { flex: 1; min-width: 0; width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.roots small { font-weight: 450; font-variant-numeric: tabular-nums; color: var(--text-color-tertiary); }
 #nav a:hover, .account-link:hover { background: var(--surface-hover); color: var(--text-color); }
 #nav a.active {
   background: var(--glass-selected);
@@ -253,6 +272,7 @@ kbd { border: 1px solid var(--bd-color-strong); padding: 2px 6px; font-size: 12p
 }
 .account-link span { max-width: 128px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 850px) {
+  .roots { display: none; }
   #sidebar { padding-inline: 8px; }
   #logo { margin: 0 auto 24px; }
   #logo span, #nav a span, kbd { display: none; }

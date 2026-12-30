@@ -7,7 +7,7 @@
       </span>
     </div>
     <div class="row">
-      <select v-model="model.root" aria-label="按文件夹筛选">
+      <select v-if="!rootId" v-model="model.root" aria-label="按文件夹筛选">
         <option value="">所有文件夹</option>
         <option v-for="folder in library.roots" :key="folder.id" :value="folder.id">{{ folder.name }}</option>
       </select>
@@ -61,7 +61,7 @@ import { Bookmark, Plus, X } from '@lucide/vue'
 import { useLocalLibrary } from '@/stores/local'
 import { activeRule, fields, flags, numbers, operations, type Rule, type Preset, type Criteria } from './filters'
 
-const props = defineProps<{ formats: string[]; count: number; enabled: boolean }>()
+const props = defineProps<{ formats: string[]; count: number; enabled: boolean; rootId?: string }>()
 const emit = defineEmits<{ reset: [] }>()
 const model = defineModel<Criteria>({ required: true })
 const library = useLocalLibrary()
@@ -74,8 +74,9 @@ function changeField(rule: Rule) {
 }
 function apply(preset: Preset) {
   const { criteria } = preset
+  if (criteria.root && props.rootId && criteria.root !== props.rootId) return ElMessage.warning('此方案指定了其他音乐库，请先切换到全部音乐')
   if (criteria.root && !library.byId.has(criteria.root)) return ElMessage.warning('此方案的文件夹已移除，请重新设置筛选条件')
-  model.value = { ...criteria, rules: criteria.rules.map(rule => ({ ...rule })) }
+  model.value = { ...criteria, root: props.rootId ? '' : criteria.root, rules: criteria.rules.map(rule => ({ ...rule })) }
   library.query = preset.query
   name.value = preset.name
   naming.value = false

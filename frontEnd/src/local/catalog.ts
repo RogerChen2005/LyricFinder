@@ -28,16 +28,70 @@ export function orderTracks(tracks: LocalTrack[], order: Ordering, stats: Record
   return [...tracks].sort((a, b) => rank(a, b) || compare(a.title, b.title) || compare(a.path, b.path))
 }
 
-export function collections(tracks: LocalTrack[], group: 'artist' | 'album') {
+export type Group = 'artist' | 'album' | 'genre' | 'decade'
+export function groupNames(track: LocalTrack, group: Group): string[] {
+  if (group === 'album') return [albumName(track)]
+  if (group === 'artist') return [artistName(track)]
+  if (group === 'decade') return [track.year ? Math.floor(track.year / 10) * 10 + ' 年代' : '未知年代']
+  const names = track.genre?.split(/\s+\/\s+|[;；]/).map(value => value.trim()).filter(Boolean)
+  return names?.length ? [...new Set(names)] : ['未知流派']
+}
+
+export function collections(tracks: LocalTrack[], group: Group) {
   const groups = new Map<string, { id: string; title: string; subtitle: string; items: LocalTrack[] }>()
   for (const track of tracks) {
-    const title = group === 'album' ? albumName(track) : artistName(track)
     const subtitle = group === 'album' ? albumArtist(track) : ''
-    const id = JSON.stringify([title, subtitle])
-    if (!groups.has(id)) groups.set(id, { id, title, subtitle, items: [] })
-    groups.get(id)!.items.push(track)
+    for (const title of groupNames(track, group)) {
+      const id = JSON.stringify([title, subtitle])
+      if (!groups.has(id)) groups.set(id, { id, title, subtitle, items: [] })
+      groups.get(id)!.items.push(track)
+    }
   }
   return [...groups.values()].sort((a, b) => compare(a.title, b.title) || compare(a.subtitle, b.subtitle))
+}
+
+export interface FolderCard { id: string; title: string; size: number; root: string; path: string }
+
+// Do not merge identically named folders from different drives. A folder's
+// own rows are direct children, while its card counts all descendants.
+export function browseFolders(tracks: LocalTrack[], names: Map<string, string>, root: string, path: string) {
+  const prefix = path ? path + '/' : ''
+  const folders = new Map<string, FolderCard>()
+  const files: LocalTrack[] = []
+  for (const track of tracks) {
+    if (root && (track.rootId !== root || !track.path.startsWith(prefix))) continue
+    const relative = track.path.slice(prefix.length)
+    const slash = relative.indexOf('/')
+    if (root && slash < 0) {
+      files.push(track)
+      continue
+    }
+    const title = root ? relative.slice(0, slash) : names.get(track.rootId) || '本地文件夹'
+    const folder = root ? prefix + title : ''
+    const id = JSON.stringify([track.rootId, folder])
+    if (!folders.has(id)) folders.set(id, { id, title, size: 0, root: track.rootId, path: folder })
+    folders.get(id)!.size++
+  }
+  return { files, folders: [...folders.values()].sort((a, b) => compare(a.title, b.title)) }
+}
+
+export const columnLabels = {
+  album: '专辑', format: '格式', duration: '时长', year: '年份', genre: '流派', track: '曲序',
+  size: '大小', bitrate: '码率', sampleRate: '采样率', bitsPerSample: '位深', count: '播放次数', path: '文件路径',
+}
+export type Column = keyof typeof columnLabels
+export const defaultColumns: Column[] = ['album', 'format', 'duration']
+export function columnText(t: LocalTrack, field: Column, count = 0) {
+  switch (field) {
+    case 'album': return albumName(t)
+    case 'size': return sizeText(t.size)
+    case 'duration': return duration(t.duration)
+    case 'bitrate': return t.bitrate ? Math.round(t.bitrate / 1000) + ' kbps' : '—'
+    case 'sampleRate': return t.sampleRate ? t.sampleRate / 1000 + ' kHz' : '—'
+    case 'bitsPerSample': return t.bitsPerSample ? t.bitsPerSample + ' bit' : '—'
+    case 'count': return String(count)
+    default: return String(t[field] || '—')
+  }
 }
 
 export function duration(seconds: number) {
