@@ -64,11 +64,11 @@
         <Settings2 />
       </button>
       <button v-if="!(root.source instanceof Map)" :class="library.locked.has(root.id) ? 'pill' : 'square'" :disabled="busy"
-        :aria-label="(library.locked.has(root.id) ? '重新授权 ' : '重新扫描 ') + root.name" title="重新扫描"
+        :aria-label="(library.locked.has(root.id) ? '重新授权 ' : '重新扫描 ') + library.names.get(root.id)" title="重新扫描"
         @click="refresh(root)">
         <template v-if="library.locked.has(root.id)">重新授权</template><RefreshCw v-else />
       </button>
-      <button class="square" :aria-label="'移除 ' + root.name" title="移除" :disabled="busy" @click="pending = root.id"><Trash2 /></button>
+      <button class="square" :aria-label="'移除 ' + library.names.get(root.id)" title="移除" :disabled="busy" @click="pending = root.id"><Trash2 /></button>
       <div v-if="pending === root.id" class="confirm">
         <button class="pill" @click="pending = ''">取消</button>
         <button class="pill problem" :disabled="busy" @click="forget(root.id)">确认移除</button>

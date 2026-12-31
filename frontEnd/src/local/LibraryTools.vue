@@ -88,7 +88,7 @@ const locked = computed(() => library.locked.has(rootId.value))
 const scope = computed<ToolScope | undefined>(() => {
   const folder = root.value
   if (!folder || folder.source instanceof Map) return
-  return { directory: folder.source, name: folder.name, tracks: tracks.value }
+  return { directory: folder.source, name: scopeName.value, tracks: tracks.value }
 })
 
 function show(items: LocalTrack[], selection = false, single = false) {

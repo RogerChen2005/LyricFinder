@@ -340,6 +340,28 @@ test('compares and exports across folders but confines writes to a single author
   expect(unexpected).toEqual([])
 })
 
+test('distinguishes same-named libraries in filters, track details and folder actions', async ({ page, baseURL }) => {
+  const unexpected = await blockOnlineMusic(page, baseURL!)
+  await page.goto('/#/local')
+  const input = page.locator('input[type=file][accept*=".wav"]')
+  for (const title of ['First', 'Second']) {
+    await input.setInputFiles({ name: 'demo.wav', mimeType: 'audio/wav', buffer: silence(title) })
+    await expect(page.getByTestId('local-track')).toContainText(title)
+  }
+  await page.getByRole('link', { name: '全部音乐', exact: true }).filter({ visible: true }).click()
+  await page.getByRole('button', { name: '筛选', exact: true }).click()
+  const filter = page.getByLabel('按文件夹筛选')
+  await expect(filter.locator('option')).toHaveText(['所有文件夹', '临时文件', '临时文件 (2)'])
+  await filter.selectOption({ label: '临时文件 (2)' })
+  await expect(page.getByTestId('local-track')).toHaveCount(1)
+  await page.getByRole('button', { name: '更多操作 Second' }).click()
+  await expect(page.getByText('临时文件 (2)/demo.wav', { exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: '管理文件夹', exact: true }).click()
+  await expect(page.getByRole('button', { name: '移除 临时文件 (2)', exact: true })).toBeVisible()
+  expect(unexpected).toEqual([])
+})
+
 test('each folder restores its own search and sort while the aggregate view includes both roots', async ({ page, baseURL }) => {
   const unexpected = await blockOnlineMusic(page, baseURL!)
   await importFolder(page)
