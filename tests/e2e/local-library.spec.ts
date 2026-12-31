@@ -502,6 +502,30 @@ test('read-only automatic checks find new files and opting out of view memory cl
   expect(unexpected).toEqual([])
 })
 
+test('updates the player cover on rescan without restarting the current audio', async ({ page, baseURL }) => {
+  const unexpected = await blockOnlineMusic(page, baseURL!)
+  await importFolder(page)
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await button('播放 Second').click()
+  const audio = page.locator('audio')
+  const art = page.locator('#album-cover img')
+  await expect(art).toHaveAttribute('src', /^blob:/)
+  await expect(page.locator('#player').getByLabel('播放进度')).toHaveAttribute('max', '10')
+  const src = await audio.getAttribute('src')
+  await audio.evaluate((el: HTMLAudioElement) => { el.pause(); el.currentTime = 4 })
+  await page.evaluate(async () => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('Recordings')
+    await (await dir.getDirectoryHandle('Part 1')).removeEntry('cover.png')
+  })
+  await button('管理文件夹').click()
+  await button('重新扫描 Recordings').click()
+  await expect(art).toHaveCount(0)
+  await expect(audio).toHaveAttribute('src', src!)
+  await expect(audio).toHaveJSProperty('paused', true)
+  await expect(audio).toHaveJSProperty('currentTime', 4)
+  expect(unexpected).toEqual([])
+})
+
 test('portable cache is opt-in, survives removal and restores metadata without walking the music tree', async ({ page, baseURL }) => {
   const unexpected = await blockOnlineMusic(page, baseURL!)
   // OPFS normally grants all requests. Deny the first write prompt and record
