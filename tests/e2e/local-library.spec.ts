@@ -204,6 +204,32 @@ test('indexes read-only folders, restores handles, plays local lyrics, rescans a
   expect(unexpected).toEqual([])
 })
 
+test('drops only missing selections when a rescan replaces a track without changing the count', async ({ page, baseURL }) => {
+  const unexpected = await blockOnlineMusic(page, baseURL!)
+  await importFolder(page)
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await button('批量选择').click()
+  await button('全选').click()
+  await expect(page.getByText('已选 2 首', { exact: true })).toBeVisible()
+  await page.evaluate(async encoded => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('Recordings')
+    await dir.removeEntry('demo.wav')
+    const out = await (await dir.getFileHandle('replacement.wav', { create: true })).createWritable()
+    await out.write(Uint8Array.from(atob(encoded), c => c.charCodeAt(0)))
+    await out.close()
+  }, silence('Third').toString('base64'))
+  await button('管理文件夹').click()
+  await button('重新扫描 Recordings').click()
+  await expect(page.getByTestId('local-track').filter({ hasText: 'Third' })).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await expect(page.getByText('已选 1 首', { exact: true })).toBeVisible()
+  await expect(page.getByLabel('选择 Second', { exact: true })).toBeChecked()
+  await expect(page.getByLabel('选择 Third', { exact: true })).not.toBeChecked()
+  await button('全选').click()
+  await expect(page.getByLabel('选择 Third', { exact: true })).toBeChecked()
+  expect(unexpected).toEqual([])
+})
+
 test('filters, groups and edits a persistent local playlist without changing the library', async ({ page, baseURL }) => {
   const unexpected = await blockOnlineMusic(page, baseURL!)
   await importFolder(page)

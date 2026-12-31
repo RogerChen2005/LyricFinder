@@ -275,7 +275,8 @@ function organize(items: LocalTrack[], selected = false, single = false) {
   endSelection()
 }
 watch([() => library.query, criteria, sort], endSelection, { deep: true })
-watch([count, page], ([value]) => {
+// A rescan can replace selected tracks without changing the result count.
+watch([count, page, () => selecting.value && results.value], ([value]) => {
   if (offset.value >= value) page.value = Math.max(1, Math.ceil(value / limit))
   if (!value) endSelection()
   else if (selecting.value) selected.value = new Set(chosen.value.map(track => track.key))
