@@ -106,6 +106,33 @@ async function recordings(page: Page) {
   return Object.fromEntries(Object.entries(files).map(([path, bytes]) => [path, Buffer.from(bytes, 'base64')]))
 }
 
+test('recovers interrupted favorite writes on reload without overwriting a newer tab', async ({ page, baseURL }) => {
+  const unexpected = await blockOnlineMusic(page, baseURL!)
+  await importFolder(page)
+  const other = await page.context().newPage()
+  const otherRequests = await blockOnlineMusic(other, baseURL!)
+  await other.goto('/#/local')
+  await expect(other.getByTestId('local-track')).toHaveCount(2)
+
+  async function interrupt(tab: Page, title: string) {
+    // Leave the database open request pending until navigation destroys the document.
+    await tab.evaluate(() => {
+      const open = indexedDB.open.bind(indexedDB)
+      indexedDB.open = (name, version) => name === 'lyricfinder-local'
+        ? new EventTarget() as IDBOpenDBRequest : open(name, version)
+    })
+    await tab.getByRole('button', { name: '收藏 ' + title, exact: true }).click()
+    await tab.reload()
+  }
+
+  await interrupt(page, 'Second')
+  await expect(page.getByRole('button', { name: '取消收藏 Second' })).toBeVisible()
+  await interrupt(other, 'First')
+  await expect(other.getByRole('button', { name: '取消收藏 Second' })).toBeVisible()
+  await expect(other.getByRole('button', { name: '收藏 First', exact: true })).toBeVisible()
+  expect([...unexpected, ...otherRequests]).toEqual([])
+})
+
 test('protects saved favorites from stale writes in another tab', async ({ page, baseURL }) => {
   await blockOnlineMusic(page, baseURL!)
   await importFolder(page)
@@ -174,6 +201,32 @@ test('indexes read-only folders, restores handles, plays local lyrics, rescans a
   await expect(button('添加文件夹')).toBeVisible()
   await expect(tracks).toHaveCount(0)
   expect((await recordings(page))['Part 1/demo.wav'].equals(silence('Second', 'Recorder'))).toBe(true)
+  expect(unexpected).toEqual([])
+})
+
+test('drops only missing selections when a rescan replaces a track without changing the count', async ({ page, baseURL }) => {
+  const unexpected = await blockOnlineMusic(page, baseURL!)
+  await importFolder(page)
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await button('批量选择').click()
+  await button('全选').click()
+  await expect(page.getByText('已选 2 首', { exact: true })).toBeVisible()
+  await page.evaluate(async encoded => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('Recordings')
+    await dir.removeEntry('demo.wav')
+    const out = await (await dir.getFileHandle('replacement.wav', { create: true })).createWritable()
+    await out.write(Uint8Array.from(atob(encoded), c => c.charCodeAt(0)))
+    await out.close()
+  }, silence('Third').toString('base64'))
+  await button('管理文件夹').click()
+  await button('重新扫描 Recordings').click()
+  await expect(page.getByTestId('local-track').filter({ hasText: 'Third' })).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await expect(page.getByText('已选 1 首', { exact: true })).toBeVisible()
+  await expect(page.getByLabel('选择 Second', { exact: true })).toBeChecked()
+  await expect(page.getByLabel('选择 Third', { exact: true })).not.toBeChecked()
+  await button('全选').click()
+  await expect(page.getByLabel('选择 Third', { exact: true })).toBeChecked()
   expect(unexpected).toEqual([])
 })
 
@@ -284,6 +337,28 @@ test('compares and exports across folders but confines writes to a single author
   await page.getByLabel('要整理的文件夹').selectOption({ label: 'Recordings' })
   await expect(button('编辑标签')).toBeEnabled()
   await expect(page.getByText('Recordings · 当前结果 2 首')).toBeVisible()
+  expect(unexpected).toEqual([])
+})
+
+test('distinguishes same-named libraries in filters, track details and folder actions', async ({ page, baseURL }) => {
+  const unexpected = await blockOnlineMusic(page, baseURL!)
+  await page.goto('/#/local')
+  const input = page.locator('input[type=file][accept*=".wav"]')
+  for (const title of ['First', 'Second']) {
+    await input.setInputFiles({ name: 'demo.wav', mimeType: 'audio/wav', buffer: silence(title) })
+    await expect(page.getByTestId('local-track')).toContainText(title)
+  }
+  await page.getByRole('link', { name: '全部音乐', exact: true }).filter({ visible: true }).click()
+  await page.getByRole('button', { name: '筛选', exact: true }).click()
+  const filter = page.getByLabel('按文件夹筛选')
+  await expect(filter.locator('option')).toHaveText(['所有文件夹', '临时文件', '临时文件 (2)'])
+  await filter.selectOption({ label: '临时文件 (2)' })
+  await expect(page.getByTestId('local-track')).toHaveCount(1)
+  await page.getByRole('button', { name: '更多操作 Second' }).click()
+  await expect(page.getByText('临时文件 (2)/demo.wav', { exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: '管理文件夹', exact: true }).click()
+  await expect(page.getByRole('button', { name: '移除 临时文件 (2)', exact: true })).toBeVisible()
   expect(unexpected).toEqual([])
 })
 
@@ -424,6 +499,30 @@ test('read-only automatic checks find new files and opting out of view memory cl
   await expect(search).toHaveValue('')
   expect(await hasCache(page)).toBe(false)
   expect(await page.evaluate(() => sessionStorage.getItem('pickerCalls'))).toBe('1')
+  expect(unexpected).toEqual([])
+})
+
+test('updates the player cover on rescan without restarting the current audio', async ({ page, baseURL }) => {
+  const unexpected = await blockOnlineMusic(page, baseURL!)
+  await importFolder(page)
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await button('播放 Second').click()
+  const audio = page.locator('audio')
+  const art = page.locator('#album-cover img')
+  await expect(art).toHaveAttribute('src', /^blob:/)
+  await expect(page.locator('#player').getByLabel('播放进度')).toHaveAttribute('max', '10')
+  const src = await audio.getAttribute('src')
+  await audio.evaluate((el: HTMLAudioElement) => { el.pause(); el.currentTime = 4 })
+  await page.evaluate(async () => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('Recordings')
+    await (await dir.getDirectoryHandle('Part 1')).removeEntry('cover.png')
+  })
+  await button('管理文件夹').click()
+  await button('重新扫描 Recordings').click()
+  await expect(art).toHaveCount(0)
+  await expect(audio).toHaveAttribute('src', src!)
+  await expect(audio).toHaveJSProperty('paused', true)
+  await expect(audio).toHaveJSProperty('currentTime', 4)
   expect(unexpected).toEqual([])
 })
 

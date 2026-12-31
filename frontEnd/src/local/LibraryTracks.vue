@@ -44,7 +44,7 @@
         <div><h3>{{ detail.title }}</h3><p>{{ artistName(detail) }} · {{ albumName(detail) }}</p></div>
       </div>
       <dl>
-        <dt>文件</dt><dd>{{ library.byId.get(detail.rootId)?.name }}/{{ detail.path }}</dd>
+        <dt>文件</dt><dd>{{ library.names.get(detail.rootId) }}/{{ detail.path }}</dd>
         <dt>音频</dt><dd>{{ technical(detail) }}</dd>
         <template v-if="detail.year || detail.genre || detail.track">
           <dt>标签</dt><dd>{{ [detail.year, detail.genre, detail.track && '曲目 ' + detail.track].filter(Boolean).join(' · ') }}</dd>

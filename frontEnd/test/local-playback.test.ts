@@ -1,11 +1,13 @@
 import { createPinia, setActivePinia } from 'pinia'
-import { effectScope, nextTick, ref } from 'vue'
+import { effectScope, nextTick, ref, shallowReactive } from 'vue'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { usePlayback } from '../src/composables/usePlayback'
 import { usePlayerStore } from '../src/stores/player'
 import api from '../src/utils/request'
 
-const local = vi.hoisted(() => ({ file: vi.fn(), artwork: vi.fn(), lyrics: vi.fn() }))
+const local = vi.hoisted(() => ({
+  file: vi.fn(), artwork: vi.fn(), lyrics: vi.fn(), byKey: new Map<string, object>(),
+}))
 vi.mock('../src/stores/local', () => ({ useLocalLibrary: () => local }))
 vi.mock('../src/utils/request', () => ({ default: { post: vi.fn() } }))
 
@@ -25,6 +27,7 @@ function setup() {
 
 beforeEach(() => {
   vi.resetAllMocks()
+  local.byKey = shallowReactive(new Map([['a', {}], ['b', {}]]))
   local.file.mockResolvedValue(file)
   local.artwork.mockResolvedValue(cover)
   local.lyrics.mockResolvedValue({ lyric: '[00:01.25]text' })
@@ -54,6 +57,52 @@ it('plays local files with local covers and LRC and frees both URLs on clear and
   expect(api.post).not.toHaveBeenCalled()
   scope.stop()
   expect(URL.revokeObjectURL).toHaveBeenCalledTimes(4)
+})
+
+it('refreshes the current artwork and visible lyrics without reopening the audio', async () => {
+  const { player, scope, url, album, lyrics } = setup()
+  player.listen(first)
+  await nextTick()
+  await nextTick()
+  local.byKey.set('b', {})
+  await nextTick()
+  expect(local.artwork).toHaveBeenCalledOnce()
+  expect(local.lyrics).toHaveBeenCalledOnce()
+
+  local.artwork.mockResolvedValueOnce(undefined)
+  local.lyrics.mockResolvedValueOnce({ lyric: '[00:03]updated' })
+  local.byKey.set('a', {})
+  await nextTick()
+  await nextTick()
+  expect(album.value?.cover).toBeUndefined()
+  expect(lyrics.value.lines[0].original).toEqual(['updated'])
+  expect(URL.revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:cover')
+  expect(local.file).toHaveBeenCalledOnce()
+  expect(url.value).toBe('blob:file')
+  expect(api.post).not.toHaveBeenCalled()
+  scope.stop()
+})
+
+it('discards late artwork and lyrics when the same path is reindexed', async () => {
+  const { player, scope, album, lyrics } = setup()
+  let finishArt!: (blob: Blob) => void
+  let finishLyrics!: (value: { lyric: string }) => void
+  local.artwork.mockReturnValueOnce(new Promise(resolve => { finishArt = resolve }))
+  local.lyrics.mockReturnValueOnce(new Promise(resolve => { finishLyrics = resolve }))
+  player.listen(first)
+  await nextTick()
+  local.artwork.mockResolvedValueOnce(undefined)
+  local.byKey.set('a', {})
+  await nextTick()
+  finishArt(cover)
+  finishLyrics({ lyric: '[00:01]stale' })
+  await nextTick()
+  await nextTick()
+  expect(album.value?.cover).toBeUndefined()
+  expect(lyrics.value.lines[0].original).toEqual(['text'])
+  expect(URL.createObjectURL).toHaveBeenCalledOnce()
+  expect(local.file).toHaveBeenCalledOnce()
+  scope.stop()
 })
 
 it('ignores stale file and lyric reads when switching from local to online', async () => {

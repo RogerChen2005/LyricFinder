@@ -9,7 +9,7 @@
     <div class="row">
       <select v-if="!rootId" v-model="model.root" aria-label="按文件夹筛选">
         <option value="">所有文件夹</option>
-        <option v-for="folder in library.roots" :key="folder.id" :value="folder.id">{{ folder.name }}</option>
+        <option v-for="folder in library.roots" :key="folder.id" :value="folder.id">{{ library.names.get(folder.id) }}</option>
       </select>
       <select v-model="model.format" aria-label="按格式筛选">
         <option value="">所有格式</option><option v-for="type in formats" :key="type">{{ type }}</option>

@@ -16,6 +16,23 @@ export function usePlayback(fullscreen: Ref<boolean>, quality: () => string) {
   const lyricStatus = ref('')
   const album = computed(() => player.song && { ...player.song.album, cover: cover.value })
 
+  // A rescan or tag edit can replace the index entry without changing playback.
+  function watchArtwork(key: string) {
+    return watch(() => local.byKey.get(key), async (_, __, onCleanup) => {
+      cover.value = undefined
+      let cancelled = false
+      let src: string | undefined
+      onCleanup(() => {
+        cancelled = true
+        if (src) URL.revokeObjectURL(src)
+      })
+      try {
+        const art = await local.artwork(key)
+        if (!cancelled && art) cover.value = src = URL.createObjectURL(art)
+      } catch { /* Missing artwork does not prevent playback. */ }
+    }, { immediate: true })
+  }
+
   watch(() => player.revision, async (_, __, onCleanup) => {
     const song = player.song
     url.value = ''
@@ -24,36 +41,28 @@ export function usePlayback(fullscreen: Ref<boolean>, quality: () => string) {
     if (!song) return
     const controller = new AbortController()
     const { signal } = controller
-    const blobs: string[] = []
+    let audioSrc: string | undefined
+    let stopArtwork: (() => void) | undefined
     onCleanup(() => {
       controller.abort()
-      for (const src of blobs) URL.revokeObjectURL(src)
+      stopArtwork?.()
+      if (audioSrc) URL.revokeObjectURL(audioSrc)
     })
 
     if (song.localKey) {
       const key = song.localKey
-      // The library owns the files. Only the current playback owns blob URLs.
-      function objectURL(blob: Blob) {
-        const src = URL.createObjectURL(blob)
-        blobs.push(src)
-        return src
-      }
       try {
         const file = await local.file(key)
         if (signal.aborted) return
-        url.value = objectURL(file)
+        url.value = audioSrc = URL.createObjectURL(file)
+        stopArtwork = watchArtwork(key)
       } catch (reason) {
         if (signal.aborted) return
         const name = reason instanceof Error ? reason.name : ''
         error.value = name === 'NotAllowedError' || name === 'SecurityError'
           ? '请在本地音乐中重新授权文件夹后再播放'
           : '无法读取本地音频，请在本地音乐中检查授权并重新扫描'
-        return
       }
-      try {
-        const art = await local.artwork(key)
-        if (!signal.aborted && art) cover.value = objectURL(art)
-      } catch { /* Missing artwork does not prevent playback. */ }
       return
     }
 
@@ -77,7 +86,8 @@ export function usePlayback(fullscreen: Ref<boolean>, quality: () => string) {
     }
   }, { immediate: true, flush: 'sync' })
 
-  watch([fullscreen, () => player.revision], async ([visible], _, onCleanup) => {
+  const localTrack = computed(() => player.song?.localKey ? local.byKey.get(player.song.localKey) : undefined)
+  watch([fullscreen, () => player.revision, localTrack], async ([visible], _, onCleanup) => {
     lyrics.value = parseLyrics({})
     lyricStatus.value = ''
     const song = player.song
