@@ -106,6 +106,33 @@ async function recordings(page: Page) {
   return Object.fromEntries(Object.entries(files).map(([path, bytes]) => [path, Buffer.from(bytes, 'base64')]))
 }
 
+test('recovers interrupted favorite writes on reload without overwriting a newer tab', async ({ page, baseURL }) => {
+  const unexpected = await blockOnlineMusic(page, baseURL!)
+  await importFolder(page)
+  const other = await page.context().newPage()
+  const otherRequests = await blockOnlineMusic(other, baseURL!)
+  await other.goto('/#/local')
+  await expect(other.getByTestId('local-track')).toHaveCount(2)
+
+  async function interrupt(tab: Page, title: string) {
+    // Leave the database open request pending until navigation destroys the document.
+    await tab.evaluate(() => {
+      const open = indexedDB.open.bind(indexedDB)
+      indexedDB.open = (name, version) => name === 'lyricfinder-local'
+        ? new EventTarget() as IDBOpenDBRequest : open(name, version)
+    })
+    await tab.getByRole('button', { name: '收藏 ' + title, exact: true }).click()
+    await tab.reload()
+  }
+
+  await interrupt(page, 'Second')
+  await expect(page.getByRole('button', { name: '取消收藏 Second' })).toBeVisible()
+  await interrupt(other, 'First')
+  await expect(other.getByRole('button', { name: '取消收藏 Second' })).toBeVisible()
+  await expect(other.getByRole('button', { name: '收藏 First', exact: true })).toBeVisible()
+  expect([...unexpected, ...otherRequests]).toEqual([])
+})
+
 test('protects saved favorites from stale writes in another tab', async ({ page, baseURL }) => {
   await blockOnlineMusic(page, baseURL!)
   await importFolder(page)

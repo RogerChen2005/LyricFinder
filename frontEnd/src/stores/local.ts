@@ -64,6 +64,21 @@ export const useLocalLibrary = defineStore('local-library', () => {
     }
   }
 
+  const pendingFavorites = 'lyricfinder.pendingFavorites'
+  function recoverFavorites() {
+    try {
+      const saved = sessionStorage.getItem(pendingFavorites)
+      if (!saved) return
+      sessionStorage.removeItem(pendingFavorites)
+      const draft = JSON.parse(saved)
+      // A completed write or an edit in another tab takes precedence.
+      if (draft?.revision !== revision || !Array.isArray(draft.favorites)) return
+      if (!draft.favorites.every((key: unknown) => typeof key === 'string')) return
+      favorites.value = new Set<string>(draft.favorites.filter((key: string) => byKey.value.has(key)))
+    } catch { return }
+    void persist(true)
+  }
+
   function restore() {
     return restoring ??= (async () => {
       try {
@@ -81,6 +96,7 @@ export const useLocalLibrary = defineStore('local-library', () => {
           lists.value = prefs.lists.filter(list => !list.rootId || byId.value.has(list.rootId))
             .map(list => ({ ...list, keys: list.keys.filter(key => byKey.value.has(key)) }))
         }
+        recoverFavorites()
       } catch {
         warning.value = '无法打开本地索引，新增内容可能仅在本次打开时有效。'
       } finally {
@@ -96,7 +112,7 @@ export const useLocalLibrary = defineStore('local-library', () => {
   }
 
   let pending = Promise.resolve()
-  function persist() {
+  function persist(keepFavoritesOnReload = false) {
     const durable = (key: string) => {
       const track = byKey.value.get(key)
       return !!track && !temporary.value.has(track.rootId)
@@ -113,6 +129,16 @@ export const useLocalLibrary = defineStore('local-library', () => {
     }).catch(error => {
       warning.value = error instanceof StalePreferencesError ? error.message : '无法保存本地收藏、歌单和播放记录，请检查浏览器存储空间。'
     })
+    if (keepFavoritesOnReload) {
+      // On a quick reload the document can disappear before IndexedDB even opens.
+      const remember = () => {
+        try {
+          sessionStorage.setItem(pendingFavorites, JSON.stringify({ revision, favorites: data.favorites }))
+        } catch { /* Session storage may be unavailable. */ }
+      }
+      window.addEventListener('pagehide', remember, { once: true })
+      void pending.then(() => window.removeEventListener('pagehide', remember))
+    }
     return pending
   }
 
@@ -132,7 +158,7 @@ export const useLocalLibrary = defineStore('local-library', () => {
     if (next.has(key)) next.delete(key)
     else next.add(key)
     favorites.value = next
-    void persist()
+    void persist(true)
   }
 
   function played(key: string) {
