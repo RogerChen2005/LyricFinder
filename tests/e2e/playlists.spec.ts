@@ -365,13 +365,14 @@ test.describe('mobile playback gestures', () => {
 
   test('swipes switch views and remember the last choice without interfering with scrolling or seeking', async ({ page, baseURL }) => {
     const cdp = await page.context().newCDPSession(page)
-    async function swipe(x: number, y: number, dx: number, dy: number) {
+    async function swipe(x: number, y: number, dx: number, dy: number, holdMs = 0) {
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
       for (let i = 1; i <= 5; i++) {
         await cdp.send('Input.dispatchTouchEvent', {
           type: 'touchMove', touchPoints: [{ x: x + dx * i / 5, y: y + dy * i / 5 }],
         })
       }
+      if (holdMs) await page.waitForTimeout(holdMs)
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     }
 
@@ -423,8 +424,8 @@ test.describe('mobile playback gestures', () => {
     const scrollTop = () => lyrics.evaluate(el => el.scrollTop)
     let previous = await scrollTop()
     const initial = previous
-    await swipe(230, 350, -65, -175)
-    // A tap during native momentum scrolling stops the scroll instead of clicking the tab.
+    // Hold the finger still before lifting. A fling can consume the next tap even at a stable scrollTop.
+    await swipe(230, 350, -65, -175, 200)
     await expect.poll(async () => {
       const current = await scrollTop()
       const settled = current > initial && current === previous
